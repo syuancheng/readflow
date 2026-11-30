@@ -39,6 +39,8 @@ export async function POST(req: Request) {
     url?: unknown;
     title?: unknown;
     pageText?: unknown;
+    selectedWord?: unknown;
+    selectedSentence?: unknown;
     question?: unknown;
     history?: unknown;
   };
@@ -54,6 +56,8 @@ export async function POST(req: Request) {
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "当前网页";
   const url = typeof body.url === "string" ? body.url.trim().slice(0, 500) : "";
   const pageText = typeof body.pageText === "string" ? body.pageText.trim().slice(0, 8000) : "";
+  const selectedWord = typeof body.selectedWord === "string" ? body.selectedWord.trim().slice(0, 160) : "";
+  const selectedSentence = typeof body.selectedSentence === "string" ? body.selectedSentence.trim().slice(0, 600) : "";
 
   const ai = aiContextFor(auth.user);
   const provider = resolveProvider(ai.settings, ai.env);
@@ -84,8 +88,13 @@ export async function POST(req: Request) {
 
   const pageContext = [
     `【当前网页】${title}${url ? `\n地址：${url}` : ""}`,
+    selectedWord
+      ? `【学生当前选中的词/短语】${selectedWord}${selectedSentence ? `\n所在原句：${selectedSentence}` : ""}\n请优先围绕学生选中的内容结合原句作答。`
+      : "",
     pageText ? `【网页正文摘录】\n${pageText}` : "（未提取到正文内容，请仅基于标题与问题尽力回答）",
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const messages: ChatTurn[] = [
     { role: "system", content: sysParts.join("\n\n") },

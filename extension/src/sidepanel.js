@@ -8,6 +8,22 @@ let activeWordTab = "matched"; // "matched" | "session"
 let chatHistory = []; // [{ role: 'user'|'assistant', content: string }]
 let chatPort = null;
 let chatStreaming = false;
+let selectedCtx = null; // { word, sentence, url, title }
+
+function renderSelectedCtx() {
+  const label = $("chat-ctx-label");
+  const clr = $("chat-ctx-clear");
+  if (selectedCtx?.word) {
+    const short = selectedCtx.word.length > 22 ? `${selectedCtx.word.slice(0, 22)}…` : selectedCtx.word;
+    label.textContent = `针对「${short}」提问`;
+    clr.hidden = false;
+    $("chat-input").placeholder = `针对「${short}」向 AI 老师提问…`;
+  } else {
+    label.textContent = "结合当前网页";
+    clr.hidden = true;
+    $("chat-input").placeholder = "输入问题，结合当前网页向 AI 老师提问…";
+  }
+}
 
 function send(msg) {
   return new Promise((resolve, reject) => {
@@ -416,6 +432,8 @@ async function sendPageChat(questionText) {
       url: page.url,
       title: page.title,
       pageText: page.text,
+      selectedWord: selectedCtx?.word || "",
+      selectedSentence: selectedCtx?.sentence || "",
       question: q,
       history: historyForReq,
     },
@@ -430,6 +448,10 @@ $("chat-input").addEventListener("keydown", (e) => {
   }
 });
 $("chat-clear").addEventListener("click", resetChat);
+$("chat-ctx-clear").addEventListener("click", () => {
+  selectedCtx = null;
+  renderSelectedCtx();
+});
 document.querySelectorAll(".chat-chip").forEach((btn) => {
   btn.addEventListener("click", () => void sendPageChat(btn.dataset.q));
 });
@@ -439,6 +461,8 @@ document.querySelectorAll(".chat-chip").forEach((btn) => {
 chrome.tabs?.onActivated?.addListener(() => {
   showMsg("action-msg", "");
   $("after-import").hidden = true;
+  selectedCtx = null;
+  renderSelectedCtx();
   resetChat();
   void refreshTab();
 });
@@ -460,6 +484,13 @@ chrome.runtime.onMessage.addListener((msg) => {
     };
     renderTranslateState();
     renderWordList();
+  } else if (msg?.type === "rf:selectionContext" && msg.selection?.word) {
+    selectedCtx = msg.selection;
+    renderSelectedCtx();
+  } else if (msg?.type === "rf:translateError" && msg.error) {
+    if (currentSummary) currentSummary.translating = false;
+    renderTranslateState();
+    showMsg("action-msg", `翻译失败：${msg.error}`, "err");
   }
 });
 

@@ -589,9 +589,9 @@
     <!-- 底部常驻 AI 网页问答区（P66 流式对话，自动带入老师档案本） -->
     <section class="chat-box">
       <div class="chat-top">
-        <span class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> 结合当前网页</span>
+        <span id="chat-ctx-tag" class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> <span id="chat-ctx-label">结合当前网页</span><button id="chat-ctx-clear" class="chat-clear" type="button" title="切回整页提问" hidden>×</button></span>
         <div style="display:flex;align-items:center;gap:6px;">
-          <span id="page-title-mini" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
+          <span id="page-title-mini" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
           <button id="chat-clear" class="chat-clear" type="button" hidden>清空</button>
         </div>
       </div>

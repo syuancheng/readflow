@@ -99,6 +99,15 @@
   font-size: 0.85em;
 }
 
+/* 标题行内紧跟显示（如 Singapore 新加坡），不破坏标题版式 */
+.rf-tr-block.rf-tr-inline {
+  display: inline;
+  margin-top: 0;
+  margin-left: 0.45em;
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
 /* 样式 1：下划波浪线（浅绿清透风） */
 html[data-rf-tr-display="wavy"] .rf-tr-block:not(.rf-tr-loading) {
   text-decoration-line: underline;

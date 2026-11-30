@@ -29,15 +29,22 @@ async function setConfig(patch) {
   return next;
 }
 
-/** 服务器的错误响应是 { ok:false, error }，取出 error 给人看；不是 JSON 就原样返回 */
+/** 服务器的错误响应是 { ok:false, error }，取出 error 给人看；绝不把 HTML 源码塞给前端 */
 function errorText(text, status) {
   try {
     const data = JSON.parse(text);
-    if (data && typeof data.error === "string" && data.error) return data.error;
+    if (data && typeof data.error === "string" && data.error) return data.error.slice(0, 160);
   } catch {
     /* 不是 JSON */
   }
-  return text || `HTTP ${status}`;
+  const s = String(text || "").trim();
+  if (/^<!doctype|^<html|<head>|<link\s+rel=/i.test(s) || s.includes("__next_error__")) {
+    if (status === 404) return "接口不存在（HTTP 404）：请确认 ReadFlow 服务端已更新并重启到最新版";
+    if (status === 401) return "未登录或插件 Token 无效（HTTP 401）";
+    if (status >= 500) return `服务端异常（HTTP ${status}），请检查 ReadFlow 服务日志`;
+    return `服务返回了非预期页面（HTTP ${status}）`;
+  }
+  return (s ? s.slice(0, 140) : "") || `HTTP ${status}`;
 }
 
 /** 网络失败 / 限流 / 网关错误自动重试；401/400 不重试 */
