@@ -39,6 +39,9 @@ type Props = {
 export default function ReadingChrome(props: Props) {
   const [tocOpen, setTocOpen] = useState(false);
   const [activeId, setActiveId] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewBody, setReviewBody] = useState<string | null>(null);
+  const [reviewErr, setReviewErr] = useState<string | null>(null);
   const { ratio, pct, atBottom, done, busy, toggleCompleted } = useReadProgress({
     textId: props.textId,
     initialRatio: props.initialRatio,
@@ -127,6 +130,37 @@ export default function ReadingChrome(props: Props) {
           >
             {done ? "✓ 已读完" : "标记已读完"}
           </button>
+          {(done || atBottom) && (
+            <button
+              type="button"
+              className="rf-done-btn"
+              disabled={reviewing}
+              title="请一对一 AI 老师根据你本篇查词情况写 3 句话课后点评"
+              onClick={async () => {
+                setReviewing(true);
+                setReviewErr(null);
+                try {
+                  const res = await fetch("/api/learner/review-text", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ textId: props.textId }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok || !data?.milestone?.body) {
+                    setReviewErr(data?.error || "点评生成失败");
+                  } else {
+                    setReviewBody(data.milestone.body);
+                  }
+                } catch {
+                  setReviewErr("网络异常，请稍后重试");
+                } finally {
+                  setReviewing(false);
+                }
+              }}
+            >
+              {reviewing ? "点评中…" : "老师点评"}
+            </button>
+          )}
           {props.sourceUrl && (
             <>
               <span className="rf-tb-sep" />
@@ -146,6 +180,31 @@ export default function ReadingChrome(props: Props) {
           <i style={{ width: `${ratio * 100}%` }} />
         </div>
       </header>
+      {(reviewBody || reviewErr) && (
+        <div className="mx-auto max-w-3xl px-4 pt-3">
+          <div className="rounded-xl border border-line bg-subtle px-4 py-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-brand-edge">课后简评</span>
+              <div className="flex items-center gap-3 text-xs">
+                <Link href="/notebook" className="font-bold text-brand-edge hover:underline">
+                  查看档案本 →
+                </Link>
+                <button
+                  type="button"
+                  className="font-bold text-ink-faint hover:text-ink"
+                  onClick={() => {
+                    setReviewBody(null);
+                    setReviewErr(null);
+                  }}
+                >
+                  收起
+                </button>
+              </div>
+            </div>
+            <p className="mt-1 text-ink leading-relaxed">{reviewBody || reviewErr}</p>
+          </div>
+        </div>
+      )}
 
       <div className={`rf-reading-layout${tocOpen && hasToc ? " toc-open" : ""}`}>
         <aside className="rf-toc" aria-hidden={!tocOpen}>

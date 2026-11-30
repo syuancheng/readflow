@@ -8,10 +8,12 @@ import {
   addTeacherMilestone,
   clearTeacherNotebook,
   countRecentActiveTexts,
+  createUserTeacherCard,
   listTeacherCards,
   listTeacherMilestones,
   loadUndiagnosedEventGroups,
   saveDiagnosisPatch,
+  updateTeacherCardByUser,
 } from "../../src/lib/teacher-notebook-store";
 
 const NOW = Date.UTC(2026, 10, 30, 4, 0, 0);
@@ -177,4 +179,17 @@ test("teacher-notebook-store: context_id 捆绑加载 → 规则预筛 + 状态�
   const leftMs = listTeacherMilestones(uid);
   assert.equal(leftMs.length, 1);
   assert.equal(leftMs[0].kind, "lesson_review");
+
+  // P62d：学生手动建卡 + 微调锁定 + 标为已掌握自动产出 L4 里程碑
+  const manual = createUserTeacherCard(uid, { summary: "多举后端架构类比", channel: "reading" });
+  assert.equal(manual.pinned, true);
+  assert.equal(manual.userLocked, true);
+  const edited = updateTeacherCardByUser(uid, manual.id, { summary: "多举分布式系统类比", pinned: false });
+  assert.equal(edited?.summary, "多举分布式系统类比");
+  assert.equal(edited?.pinned, false);
+  const mastered = updateTeacherCardByUser(uid, manual.id, { status: "mastered" });
+  assert.equal(mastered?.status, "mastered");
+  const msAfter = listTeacherMilestones(uid, { kind: "mastered" });
+  assert.equal(msAfter.length, 1);
+  assert.ok(msAfter[0].title.includes("已掌握"));
 });

@@ -616,3 +616,164 @@ export function memoryRecallFor(
     daysAgo: Math.max(0, Math.floor((now - Number(r.created_at)) / DAY_MS)),
   }));
 }
+
+/** P62d：学生手动新增一条偏好或观察卡（默认已确认且锁定，AI 不可覆写） */
+export function createUserTeacherCard(
+  userId: string,
+  input: { summary: string; channel?: DiagnosisChannel; category?: CardCategory },
+): TeacherNoteCard {
+  const summary = input.summary.trim().slice(0, 160);
+  if (!summary) throw new Error("卡片内容不能为空");
+  const channel: DiagnosisChannel =
+    input.channel === "listening" || input.channel === "reading" ? input.channel : "general";
+  const category: CardCategory =
+    input.category === "interest" || input.category === "diagnosis" ? input.category : "pedagogy";
+  const now = Date.now();
+  const id = randomUUID();
+  sqlite
+    .prepare(
+      `INSERT INTO teacher_note_cards
+         (id, user_id, category, diagnosis_id, channel, status, summary,
+          evidence_count, distinct_texts, evidence_json, quiz_pass_streak,
+          pinned, user_locked, last_hit_at, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, ?, 'confirmed', ?, 1, 1, '[]', 0, 1, 1, ?, ?, ?)`,
+    )
+    .run(id, userId, category, channel, summary, now, now, now);
+  return {
+    id,
+    category,
+    diagnosisId: null,
+    channel,
+    status: "confirmed",
+    summary,
+    evidenceCount: 1,
+    distinctTexts: 1,
+    evidences: [],
+    quizPassStreak: 0,
+    pinned: true,
+    userLocked: true,
+    lastHitAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** P62d：学生在「老师档案本」里对单张观察卡做双向校准（置顶 / 编辑锁定 / 划掉 / 标为已掌握） */
+export function updateTeacherCardByUser(
+  userId: string,
+  cardId: string,
+  patch: {
+    pinned?: boolean;
+    summary?: string;
+    userLocked?: boolean;
+    status?: CardStatus;
+  },
+): TeacherNoteCard | null {
+  const row = sqlite
+    .prepare("SELECT * FROM teacher_note_cards WHERE id = ? AND user_id = ?")
+    .get(cardId, userId) as RawCardRow | undefined;
+  if (!row) return null;
+
+  const cur = toCard(row);
+  const now = Date.now();
+  const nextSummary =
+    typeof patch.summary === "string" && patch.summary.trim()
+      ? patch.summary.trim().slice(0, 160)
+      : cur.summary;
+  const editedSummary = typeof patch.summary === "string" && patch.summary.trim() !== cur.summary;
+  const nextLocked =
+    typeof patch.userLocked === "boolean"
+      ? patch.userLocked
+      : editedSummary
+        ? true
+        : cur.userLocked;
+  const nextPinned = typeof patch.pinned === "boolean" ? patch.pinned : cur.pinned;
+  const nextStatus: CardStatus =
+    patch.status === "observing" ||
+    patch.status === "confirmed" ||
+    patch.status === "mastered" ||
+    patch.status === "dismissed"
+      ? patch.status
+      : cur.status;
+
+  sqlite.transaction(() => {
+    sqlite
+      .prepare(
+        `UPDATE teacher_note_cards
+            SET summary = ?, pinned = ?, user_locked = ?, status = ?, updated_at = ?
+          WHERE id = ? AND user_id = ?`,
+      )
+      .run(nextSummary, nextPinned ? 1 : 0, nextLocked ? 1 : 0, nextStatus, now, cardId, userId);
+
+    // 手动从活跃态标为已掌握时，自动写一条 L4 成长里程碑
+    if (cur.status !== "mastered" && nextStatus === "mastered") {
+      addTeacherMilestone(userId, {
+        kind: "mastered",
+        title: `已掌握：${nextSummary.slice(0, 28)}`,
+        body: `你在档案本中将这项观察标为已掌握（此前累计记录 ${cur.evidenceCount} 次）。`,
+        refId: cardId,
+        meta: { diagnosisId: cur.diagnosisId, by: "user" },
+        createdAt: now,
+      });
+    }
+  })();
+
+  return {
+    ...cur,
+    summary: nextSummary,
+    pinned: nextPinned,
+    userLocked: nextLocked,
+    status: nextStatus,
+    updatedAt: now,
+  };
+}
+
+/** P62d：收集某篇文章的查词与追问情况，供课后轻量点评使用 */
+export function lessonReviewContextFor(
+  userId: string,
+  textId: string,
+): {
+  title: string;
+  cefr: string | null;
+  wordCount: number;
+  lookups: string[];
+  asks: string[];
+} | null {
+  const text = sqlite
+    .prepare("SELECT title, cefr_level, word_count FROM texts WHERE id = ? AND user_id = ?")
+    .get(textId, userId) as { title: string; cefr_level: string | null; word_count: number | null } | undefined;
+  if (!text) return null;
+
+  const events = sqlite
+    .prepare(
+      `SELECT kind, word, ask_kind, custom_question
+         FROM explain_events
+        WHERE user_id = ? AND text_id = ?
+        ORDER BY created_at ASC LIMIT 80`,
+    )
+    .all(userId, textId) as {
+    kind: string;
+    word: string | null;
+    ask_kind: string | null;
+    custom_question: string | null;
+  }[];
+
+  const lookups: string[] = [];
+  const asks: string[] = [];
+  for (const e of events) {
+    if (e.kind === "lookup" && e.word && !lookups.includes(e.word)) {
+      lookups.push(e.word);
+    }
+    if (e.kind === "explain" && e.ask_kind && e.ask_kind !== "auto" && e.ask_kind !== "default") {
+      const label = e.custom_question ? `${e.word ?? ""}（${e.custom_question.slice(0, 40)}）` : `${e.word ?? ""}[${e.ask_kind}]`;
+      if (label.trim()) asks.push(label);
+    }
+  }
+  return {
+    title: text.title,
+    cefr: text.cefr_level,
+    wordCount: Number(text.word_count) || 0,
+    lookups: lookups.slice(0, 20),
+    asks: asks.slice(0, 10),
+  };
+}
