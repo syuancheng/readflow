@@ -321,6 +321,11 @@ export const explainEvents = sqliteTable(
     layout: text("layout"),
     paraId: text("para_id"),
     paraClickN: integer("para_click_n"),
+    /** P62a：学生手打追问原话、归因标准病灶 ID 与来源、预留听力音频时间戳 */
+    customQuestion: text("custom_question"),
+    diagnosisId: text("diagnosis_id"),
+    diagnosisBy: text("diagnosis_by"),
+    audioTs: real("audio_ts"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("idx_explain_events_user_time").on(t.userId, t.createdAt)],
@@ -452,7 +457,49 @@ export const mcpTokens = sqliteTable("mcp_tokens", {
   lastUsedAt: integer("last_used_at"),
 });
 
+/** P62a：L3 结构化老师观察卡（病灶卡 / 讲解偏好 / 兴趣领域 / 旧笔记迁移） */
+export const teacherNoteCards = sqliteTable(
+  "teacher_note_cards",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    category: text("category").notNull(),
+    diagnosisId: text("diagnosis_id"),
+    channel: text("channel").notNull().default("reading"),
+    status: text("status").notNull().default("observing"),
+    summary: text("summary").notNull(),
+    evidenceCount: integer("evidence_count").notNull().default(1),
+    distinctTexts: integer("distinct_texts").notNull().default(1),
+    evidenceJson: text("evidence_json").notNull().default("[]"),
+    quizPassStreak: integer("quiz_pass_streak").notNull().default(0),
+    pinned: integer("pinned").notNull().default(0),
+    userLocked: integer("user_locked").notNull().default(0),
+    lastHitAt: integer("last_hit_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("idx_teacher_cards_user_status").on(t.userId, t.status, t.pinned, t.updatedAt)],
+);
+
+/** P62a：L4 成长里程碑、课后简评与周度主攻计划 */
+export const teacherMilestones = sqliteTable(
+  "teacher_milestones",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    refId: text("ref_id"),
+    metaJson: text("meta_json").notNull().default("{}"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_teacher_milestones_user_time").on(t.userId, t.kind, t.createdAt)],
+);
+
 export type CardSet = typeof cardSets.$inferSelect;
 export type CardRow = typeof cards.$inferSelect;
 export type PushJob = typeof pushJobs.$inferSelect;
 export type ListeningLog = typeof listeningLogs.$inferSelect;
+export type TeacherNoteCardRow = typeof teacherNoteCards.$inferSelect;
+export type TeacherMilestoneRow = typeof teacherMilestones.$inferSelect;

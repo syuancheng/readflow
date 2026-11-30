@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { addColumnIfMissing } from "./alter";
 import { ensureDailyUsage } from "./ensure-usage";
 import { ensureAnswers } from "./ensure-answers";
+import { ensureTeacherNotebook } from "./ensure-teacher-notebook";
 import { ensureAudioTables } from "./ensure-audio";
 
 /**
@@ -174,6 +175,8 @@ export function ensureAuthSchema(sqlite: Database.Database): void {
   ensureDailyUsage(sqlite);
   // P34：每段回答原文 + 老师笔记来源（explain_events / learner_profiles 已在上面建好）
   ensureAnswers(sqlite);
+  // P62a：一对一老师档案本（teacher_note_cards / teacher_milestones / explain_events 归因列）
+  ensureTeacherNotebook(sqlite);
   // P35 句子音频：tts_audio / markji_media，push_jobs.audio_missing
   ensureAudioTables(sqlite);
 

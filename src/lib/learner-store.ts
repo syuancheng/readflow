@@ -319,6 +319,8 @@ export type ExplainEventInput = {
   paraId?: string | null;
   /** P57a：提示词结构版本 */
   layout?: string;
+  /** P62a：askKind=custom 时学生手打的追问原话 */
+  customQuestion?: string | null;
 };
 
 /** 写一条讲解事件；返回 id，同时就是「这段回答」的 X-RF-Answer-Id */
@@ -327,12 +329,15 @@ export function logExplain(input: ExplainEventInput): string {
   const word = input.word.slice(0, 120);
   const refs = ownedRefs(input.userId, input.contextId, input.textId);
   const paraId = input.paraId ? input.paraId.slice(0, 80) : null;
+  const customQuestion = input.customQuestion?.trim()
+    ? input.customQuestion.trim().slice(0, 200)
+    : null;
   sqlite
     .prepare(
       `INSERT INTO explain_events
          (id, user_id, kind, ask_kind, via, word, lemma, is_phrase, dict_hit, repeat_count,
-          text_id, text_cefr, context_id, layout, para_id, para_click_n, created_at)
-       VALUES (?, ?, 'explain', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          text_id, text_cefr, context_id, layout, para_id, para_click_n, custom_question, created_at)
+       VALUES (?, ?, 'explain', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -350,6 +355,7 @@ export function logExplain(input: ExplainEventInput): string {
       input.layout ?? "v1",
       paraId,
       paraId ? paraClickN(input.userId, paraId) : null,
+      customQuestion,
       Date.now(),
     );
   return id;

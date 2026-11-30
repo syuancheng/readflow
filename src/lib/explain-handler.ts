@@ -138,6 +138,7 @@ export async function handleExplain(
       repeatCount: params.signals?.repeatCount,
       paraId: params.anchor?.paragraphId,
       layout: params.monolingual === true ? "v1" : promptLayout(),
+      customQuestion: narrowAskKind(params.askKind) === "custom" ? params.prompt : null,
     });
   } catch (err) {
     console.error("[learner] 记录讲解事件失败:", err);
