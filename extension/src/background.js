@@ -375,6 +375,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       case "rf:translate":
         return apiRequest({ path: "/api/extension/translate", method: "POST", body: msg.body || {} }, 2);
+      case "rf:observeTranslate":
+        return apiRequest({ path: "/api/extension/observe", method: "POST", body: msg.body || {} }, 1);
+      case "rf:getPageText": {
+        const tab = await targetTab(msg.tabId);
+        if (!tab?.id) return { ok: false, error: "未找到当前标签页" };
+        const r = await sendToTab(tab.id, { type: "rf:extractPageText" });
+        return r || { url: tab.url || "", title: tab.title || "", text: "" };
+      }
       case "rf:togglePageTranslate": {
         const tab = await targetTab(msg.tabId);
         if (!tab?.id) return { ok: false, error: "未找到当前标签页" };
@@ -402,7 +410,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
  * 避免用户切到别的词后旧请求还在烧 token。
  */
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "rf:explainStream") return;
+  if (port.name !== "rf:explainStream" && port.name !== "rf:pageChatStream") return;
+  const endpoint = port.name === "rf:pageChatStream" ? "/api/extension/page-chat" : "/api/extension/explain";
   let controller = null;
   let closed = false;
 
@@ -416,7 +425,7 @@ chrome.runtime.onConnect.addListener((port) => {
     controller = new AbortController();
     try {
       const config = await getConfig();
-      const res = await fetch(`${config.serverUrl}/api/extension/explain`, {
+      const res = await fetch(`${config.serverUrl}${endpoint}`, {
         method: "POST",
         headers: authHeaders(config, { "Content-Type": "application/json" }),
         body: JSON.stringify(msg.body || {}),

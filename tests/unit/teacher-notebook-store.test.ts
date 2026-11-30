@@ -12,7 +12,9 @@ import {
   listTeacherCards,
   listTeacherMilestones,
   loadUndiagnosedEventGroups,
+  logPageTranslateEvent,
   saveDiagnosisPatch,
+  translateComfortSummaryFor,
   updateTeacherCardByUser,
 } from "../../src/lib/teacher-notebook-store";
 
@@ -192,4 +194,14 @@ test("teacher-notebook-store: context_id 捆绑加载 → 规则预筛 + 状态�
   const msAfter = listTeacherMilestones(uid, { kind: "mastered" });
   assert.equal(msAfter.length, 1);
   assert.ok(msAfter[0].title.includes("已掌握"));
+
+  // P66b：插件双语翻译中信号观测，物理隔离不进未归因查词队列
+  logPageTranslateEvent(uid, { domain: "arxiv.org", title: "Paper 1", cefr: "C2", now: NOW });
+  logPageTranslateEvent(uid, { domain: "arxiv.org", title: "Paper 2", cefr: "C2", now: NOW });
+  logPageTranslateEvent(uid, { domain: "docs.anthropic.com", title: "Claude", cefr: "B2", now: NOW });
+  assert.equal(loadUndiagnosedEventGroups(uid, { since: 0 }).length, 0);
+  const comfort = translateComfortSummaryFor(uid, 30, NOW);
+  assert.equal(comfort.count, 3);
+  assert.equal(comfort.topCefr, "C2");
+  assert.equal(comfort.topDomains[0], "arxiv.org");
 });

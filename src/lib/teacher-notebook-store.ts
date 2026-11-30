@@ -777,3 +777,59 @@ export function lessonReviewContextFor(
     asks: asks.slice(0, 10),
   };
 }
+
+/**
+ * P66b：记录插件开启整页双语翻译的「中信号观测」（kind = 'page_translate'）。
+ * 物理隔离：不进入 lookup/explain 统计，绝不污染阅读 P20 词汇量，仅用于观测舒适区上限与兴趣域名。
+ */
+export function logPageTranslateEvent(
+  userId: string,
+  input: { domain: string; title: string; cefr: string | null; now?: number },
+): string {
+  const id = randomUUID();
+  const domain = input.domain.trim().toLowerCase().slice(0, 120);
+  const title = input.title.trim().slice(0, 180);
+  const now = input.now ?? Date.now();
+  sqlite
+    .prepare(
+      `INSERT INTO explain_events
+         (id, user_id, kind, via, word, text_cefr, custom_question, is_phrase, created_at)
+       VALUES (?, ?, 'page_translate', 'extension', ?, ?, ?, 0, ?)`,
+    )
+    .run(id, userId, domain || "unknown", input.cefr, title || null, now);
+  return id;
+}
+
+/** 汇总近 30 天插件整页双语翻译观测（用于老师档案本展示阅读舒适区与兴趣域名） */
+export function translateComfortSummaryFor(
+  userId: string,
+  days = 30,
+  now: number = Date.now(),
+): { count: number; topDomains: string[]; topCefr: string | null } {
+  const cutoff = now - days * 24 * 3600 * 1000;
+  const rows = sqlite
+    .prepare(
+      `SELECT word AS domain, text_cefr AS cefr
+         FROM explain_events
+        WHERE user_id = ? AND kind = 'page_translate' AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 200`,
+    )
+    .all(userId, cutoff) as { domain: string | null; cefr: string | null }[];
+
+  if (rows.length === 0) return { count: 0, topDomains: [], topCefr: null };
+
+  const domainCounts = new Map<string, number>();
+  const cefrCounts = new Map<string, number>();
+  for (const r of rows) {
+    if (r.domain) domainCounts.set(r.domain, (domainCounts.get(r.domain) ?? 0) + 1);
+    if (r.cefr) cefrCounts.set(r.cefr, (cefrCounts.get(r.cefr) ?? 0) + 1);
+  }
+  const topDomains = Array.from(domainCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([d]) => d);
+  const topCefr =
+    Array.from(cefrCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+  return { count: rows.length, topDomains, topCefr };
+}

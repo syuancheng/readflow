@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id);
 let currentState = null;
 let currentSummary = null;
 let activeWordTab = "matched"; // "matched" | "session"
+let chatHistory = []; // [{ role: 'user'|'assistant', content: string }]
+let chatPort = null;
+let chatStreaming = false;
 
 function send(msg) {
   return new Promise((resolve, reject) => {
@@ -308,13 +311,127 @@ $("word-list").addEventListener("click", async (e) => {
   }
 });
 
-$("chat-send").addEventListener("click", () => {
-  const q = $("chat-input").value.trim();
-  const hint = $("chat-hint");
-  hint.hidden = false;
-  hint.textContent = q
-    ? "结合当前网页的 AI 老师问答将在 P66 接入；目前可在左侧划选句子直接向 AI 老师提问。"
-    : "输入问题后发送（P66 将接入整页流式对话）。";
+function renderChat() {
+  const log = $("chat-log");
+  const clearBtn = $("chat-clear");
+  if (!chatHistory.length) {
+    log.hidden = true;
+    log.innerHTML = "";
+    clearBtn.hidden = true;
+    return;
+  }
+  log.hidden = false;
+  clearBtn.hidden = false;
+  log.innerHTML = chatHistory
+    .map(
+      (m) =>
+        `<div class="chat-msg ${m.role === "user" ? "user" : "ai"}">${esc(m.content || (chatStreaming ? "思考中…" : ""))}</div>`,
+    )
+    .join("");
+  log.scrollTop = log.scrollHeight;
+}
+
+function resetChat() {
+  if (chatPort) {
+    try {
+      chatPort.disconnect();
+    } catch {
+      /* 忽略 */
+    }
+    chatPort = null;
+  }
+  chatStreaming = false;
+  chatHistory = [];
+  $("chat-hint").hidden = true;
+  renderChat();
+}
+
+async function sendPageChat(questionText) {
+  const q = String(questionText || "").trim();
+  if (!q || chatStreaming) return;
+  if (!currentState?.config?.token) {
+    $("chat-hint").hidden = false;
+    $("chat-hint").textContent = "请先在右上角「设置」里填好插件 Token";
+    return;
+  }
+  $("chat-hint").hidden = true;
+  $("chat-input").value = "";
+  const historyForReq = chatHistory.slice(-8);
+  chatHistory.push({ role: "user", content: q });
+  const aiTurn = { role: "assistant", content: "" };
+  chatHistory.push(aiTurn);
+  chatStreaming = true;
+  $("chat-send").disabled = true;
+  renderChat();
+
+  let page = { url: currentSummary?.tab?.url || "", title: currentSummary?.tab?.title || "", text: "" };
+  try {
+    const extracted = await send({ type: "rf:getPageText", tabId: currentSummary?.tab?.id });
+    if (extracted && typeof extracted.text === "string") page = extracted;
+  } catch {
+    /* 提取失败仍允许按标题问答 */
+  }
+
+  const port = chrome.runtime.connect({ name: "rf:pageChatStream" });
+  chatPort = port;
+
+  port.onMessage.addListener((msg) => {
+    if (msg.chunk) {
+      aiTurn.content += msg.chunk;
+      renderChat();
+    } else if (msg.error) {
+      aiTurn.content = aiTurn.content || `提问失败：${msg.error}`;
+      chatStreaming = false;
+      $("chat-send").disabled = false;
+      renderChat();
+      try {
+        port.disconnect();
+      } catch {
+        /* 忽略 */
+      }
+    } else if (msg.done) {
+      chatStreaming = false;
+      $("chat-send").disabled = false;
+      renderChat();
+      try {
+        port.disconnect();
+      } catch {
+        /* 忽略 */
+      }
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (chatPort === port) chatPort = null;
+    if (chatStreaming) {
+      chatStreaming = false;
+      $("chat-send").disabled = false;
+      renderChat();
+    }
+  });
+
+  port.postMessage({
+    type: "start",
+    body: {
+      url: page.url,
+      title: page.title,
+      pageText: page.text,
+      question: q,
+      history: historyForReq,
+    },
+  });
+}
+
+$("chat-send").addEventListener("click", () => void sendPageChat($("chat-input").value));
+$("chat-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    void sendPageChat($("chat-input").value);
+  }
+});
+$("chat-clear").addEventListener("click", resetChat);
+document.querySelectorAll(".chat-chip").forEach((btn) => {
+  btn.addEventListener("click", () => void sendPageChat(btn.dataset.q));
 });
 
 /* ---------- 实时监听标签页切换与页面词汇更新 ---------- */
@@ -322,6 +439,7 @@ $("chat-send").addEventListener("click", () => {
 chrome.tabs?.onActivated?.addListener(() => {
   showMsg("action-msg", "");
   $("after-import").hidden = true;
+  resetChat();
   void refreshTab();
 });
 

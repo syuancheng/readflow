@@ -19,6 +19,7 @@ type NotebookData = {
   rules: TeachingRules;
   legacyNote: string | null;
   readingSummary: { totalWords: number; completedTexts: number; streak: number };
+  translateComfort?: { count: number; topDomains: string[]; topCefr: string | null };
   listeningSummary: { totalMinutes: number; weekMinutes: number; logCount: number; streak: number };
   cards: TeacherNoteCard[];
   milestones: MilestoneItem[];
@@ -199,6 +200,13 @@ export default function NotebookClient() {
             累计完读 {data.readingSummary.totalWords.toLocaleString()} 词 · {data.readingSummary.completedTexts} 篇 · 连续{" "}
             {data.readingSummary.streak} 天
           </p>
+          {data.translateComfort && data.translateComfort.count > 0 && (
+            <p className="mt-1 text-xs text-ink-faint">
+              插件双语观测（近 30 天）：开启 {data.translateComfort.count} 次
+              {data.translateComfort.topCefr ? ` · 常见 ${data.translateComfort.topCefr}` : ""}
+              {data.translateComfort.topDomains.length ? ` · ${data.translateComfort.topDomains.join(" / ")}` : ""}
+            </p>
+          )}
         </div>
 
         <div className="duo-card p-5">

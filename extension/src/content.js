@@ -40,6 +40,7 @@
   let trObserver = null;
   let trQueue = [];
   let trRunning = false;
+  let trObservedUrl = "";
   const trMeta = new WeakMap(); // el -> { state: 'queued'|'done', text, clones }
 
   /** 侧栏当前展示的数据；null = 收起 */
@@ -592,8 +593,42 @@
     );
 
     for (const el of candidates) trObserver.observe(el);
+    // P66b：同页首次开启整页双语翻译时静默上报一次中信号观测（不污染 P20 词汇量）
+    if (trObservedUrl !== location.href) {
+      trObservedUrl = location.href;
+      const sampleText = extractPageText(3500).text;
+      send({
+        type: "rf:observeTranslate",
+        body: { url: location.href, title: document.title, sampleText },
+      }).catch(() => {});
+    }
     notifyPageSummary();
     return { ok: true, translating: true };
+  }
+
+  /** P66a：提取当前网页精简正文（跳过插件 UI、译文块与旧词小标），供侧边栏 AI 网页问答与 CEFR 估算 */
+  function extractPageText(maxChars = 8000) {
+    const blocks = Array.from(document.querySelectorAll(TR_BLOCK_SEL)).filter((el) => {
+      if (el.closest(TR_SKIP_ANCESTOR)) return false;
+      if (el.querySelector(TR_BLOCK_SEL)) return false;
+      return true;
+    });
+    const parts = [];
+    let len = 0;
+    for (const el of blocks) {
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll?.(".rf-gloss, .rf-tr-block").forEach((n) => n.remove());
+      const t = (clone.textContent || "").replace(/\s+/g, " ").trim();
+      if (t.length < 4) continue;
+      parts.push(t);
+      len += t.length + 1;
+      if (len >= maxChars) break;
+    }
+    return {
+      url: location.href,
+      title: document.title,
+      text: parts.join("\n").slice(0, maxChars),
+    };
   }
 
   function stopPageTranslation(silent = false) {
@@ -1486,6 +1521,10 @@
         if (msg.display) config = { ...(config || {}), translateDisplay: msg.display };
         const want = typeof msg.active === "boolean" ? msg.active : !trActive;
         sendResponse(want ? startPageTranslation() : stopPageTranslation());
+        return false;
+      }
+      if (msg?.type === "rf:extractPageText") {
+        sendResponse(extractPageText(8000));
         return false;
       }
       return false;

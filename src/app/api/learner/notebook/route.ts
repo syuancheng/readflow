@@ -4,7 +4,7 @@
 import { currentUser } from "@/lib/auth";
 import { getLearner, getProfileForPrompt } from "@/lib/learner-store";
 import { getListeningStats, getReadingStats } from "@/lib/stats";
-import { listTeacherCards, listTeacherMilestones } from "@/lib/teacher-notebook-store";
+import { listTeacherCards, listTeacherMilestones, translateComfortSummaryFor } from "@/lib/teacher-notebook-store";
 import { DIAGNOSIS_TAXONOMY } from "@/lib/learner/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +17,7 @@ export async function GET() {
   const profile = getProfileForPrompt(user.id);
   const cards = listTeacherCards(user.id);
   const milestones = listTeacherMilestones(user.id, { limit: 30 });
+  const translateComfort = translateComfortSummaryFor(user.id, 30);
   const [readingStats, listeningStats] = await Promise.all([
     getReadingStats(user.id, 14, 18),
     getListeningStats(user.id, 14, 18),
@@ -37,6 +38,7 @@ export async function GET() {
       completedTexts: readingStats.completedCount,
       streak: readingStats.streakDays,
     },
+    translateComfort,
     listeningSummary: {
       totalMinutes: listeningStats.totalMinutes,
       weekMinutes: listeningStats.weekMinutes,

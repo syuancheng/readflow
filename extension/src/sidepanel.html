@@ -423,6 +423,63 @@
         font-size: 11px;
         color: var(--ink-3);
       }
+      .chat-quick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .chat-chip {
+        border: 1px solid var(--green-border);
+        background: var(--green-soft);
+        color: var(--green-deep);
+        border-radius: 999px;
+        padding: 3px 9px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .chat-chip:hover { background: #e1f6d0; }
+      .chat-log {
+        max-height: 200px;
+        overflow-y: auto;
+        margin-bottom: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .chat-msg {
+        padding: 7px 10px;
+        border-radius: 12px;
+        font-size: 12px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .chat-msg.user {
+        align-self: flex-end;
+        max-width: 88%;
+        background: var(--green-soft);
+        color: var(--green-deep);
+        font-weight: 600;
+      }
+      .chat-msg.ai {
+        align-self: flex-start;
+        max-width: 100%;
+        background: var(--subtle);
+        color: var(--ink);
+      }
+      .chat-clear {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        padding: 0 4px;
+      }
+      .chat-clear:hover { color: var(--ink); }
     </style>
   </head>
   <body>
@@ -529,11 +586,19 @@
       </section>
     </div>
 
-    <!-- 底部常驻 AI 网页问答区（P66 激活流式对话） -->
+    <!-- 底部常驻 AI 网页问答区（P66 流式对话，自动带入老师档案本） -->
     <section class="chat-box">
       <div class="chat-top">
         <span class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> 结合当前网页</span>
-        <span id="page-title-mini" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span id="page-title-mini" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
+          <button id="chat-clear" class="chat-clear" type="button" hidden>清空</button>
+        </div>
+      </div>
+      <div id="chat-log" class="chat-log" hidden></div>
+      <div class="chat-quick">
+        <button class="chat-chip" type="button" data-q="用 3 句话总结这篇网页的核心要点">总结本页要点</button>
+        <button class="chat-chip" type="button" data-q="从这篇网页里挑出 3 个最值得学的地道英文表达并结合原句讲解">挑 3 个好表达</button>
       </div>
       <div class="chat-input-wrap">
         <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，结合当前网页向 AI 老师提问…"></textarea>
