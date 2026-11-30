@@ -34,6 +34,8 @@
   let debounceTimer = null;
   /** P64：本页本次会话新收的词，实时同步给 Side Panel */
   let sessionWords = [];
+  /** 本页用户显式点过「取消记录」的词 ID：即使别的文章还存着该词，本页也不再画绿线 */
+  const dismissedWordIds = new Set();
   /** P65：沉浸式双语对照翻译状态 */
   let trActive = false;
   let trSeq = 0;
@@ -385,7 +387,9 @@
     for (const node of nodes) {
       if (!node.parentNode) continue;
       const text = node.nodeValue;
-      const matches = RF.findMatches(text, entries);
+      const matches = RF.findMatches(text, entries).filter(
+        (m) => !dismissedWordIds.has(String(m.entry.id)),
+      );
       if (!matches.length) continue;
       const frag = document.createDocumentFragment();
       let pos = 0;
@@ -1107,7 +1111,7 @@
         ${threadTurns.length ? `<section class="rf-thread">${threadTurns.map(turnHtml).join("")}</section>` : ""}
       </div>
       <div class="rf-p-foot">
-        <span style="font-size:11px;color:#7c8a7c;">${s.contextId ? "✓ 已自动记入词库" : "查询中…"}</span>
+        <span style="font-size:11px;color:#7c8a7c;">${s.readOnlyRecall ? "✓ 词库已存 · 只读回看" : s.contextId ? "✓ 已自动记入词库" : "查询中…"}</span>
         <button class="rf-side-ask-btn" data-act="askSidePanel" type="button">在侧边栏继续问 AI →</button>
       </div>
     `;
@@ -1349,6 +1353,7 @@
     if (!s?.contextId) return;
     try {
       await send({ type: "rf:unrecord", wordId: s.wordId, contextId: s.contextId });
+      if (s.wordId) dismissedWordIds.add(String(s.wordId));
       sessionWords = sessionWords.filter((w) => String(w.id) !== String(s.wordId));
       closePanel();
       await resync();
@@ -1462,20 +1467,59 @@
     }
   }
 
-  /** 点已存词的高亮：只读回看，不自动讲解 */
+  /** 点已存词的高亮：0ms 先用本地缓存秒开，再静默补全历史 AI 讲解，绝不重调 AI 烧 Token */
   async function openSaved(id, text) {
-    openShell(text || "");
+    abortStream();
+    panelSeq++;
     const seq = panelSeq;
+    const cached = words.find((w) => String(w.id) === String(id));
+    currentWord = text || cached?.displayForm || "";
+    threadTurns = [];
+    menuOpen = false;
+    panelState = {
+      quote: currentWord,
+      phonetic: cached?.phonetic || "",
+      dict: cached
+        ? {
+            entry: {
+              word: cached.displayForm || currentWord,
+              phonetic: cached.phonetic || "",
+              translation: cached.translation || cached.gloss || "",
+              definition: "",
+              pos: cached.pos || "",
+            },
+          }
+        : null,
+      dictLoading: !cached,
+      autoExplain: false,
+      readOnlyRecall: true,
+      contextLayers: { sentence: "", nearContext: [] },
+      signals: null,
+      contextId: "",
+      wordId: String(id || ""),
+      sourceUrl: location.href,
+      imported: false,
+      feedbackEnabled: false,
+      memoryRecall: [],
+      error: "",
+      busy: false,
+    };
+    renderPanel();
+    broadcastSelection(currentWord, "");
     try {
       const res = await send({ type: "rf:word", id });
       if (seq !== panelSeq) return;
       const payload = res?.json ?? res;
       if (!payload?.quote) throw new Error(payload?.error || "打开失败");
       applyPayload(payload);
+      if (panelState) {
+        panelState.readOnlyRecall = true;
+        renderPanel();
+      }
     } catch (err) {
       if (!panelState || seq !== panelSeq) return;
       panelState.dictLoading = false;
-      panelState.error = `打开失败：${err.message}`;
+      if (!cached) panelState.error = `打开失败：${err.message}`;
       renderPanel();
     }
   }
@@ -1543,6 +1587,27 @@
         if (!RF.isLookupSelection(selected)) return;
         const range = sel.getRangeAt(0);
         lastMouseUpLookupAt = Date.now();
+        // 如果拖选/双击的正好是一个已标绿的单个旧词，走只读回看 openSaved，绝不重新记词/重调 AI 浪费 Token
+        const startEl =
+          range.startContainer.nodeType === Node.ELEMENT_NODE
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        const endEl =
+          range.endContainer.nodeType === Node.ELEMENT_NODE
+            ? range.endContainer
+            : range.endContainer.parentElement;
+        const markStart = startEl?.closest?.(".rf-hl");
+        const markEnd = endEl?.closest?.(".rf-hl");
+        if (
+          markStart &&
+          markStart === markEnd &&
+          selected.toLowerCase() === String(markStart.dataset.rfText || "").trim().toLowerCase()
+        ) {
+          lastAnchorRect = markStart.getBoundingClientRect();
+          sel.removeAllRanges?.();
+          void openSaved(markStart.dataset.rfId, markStart.dataset.rfText);
+          return;
+        }
         void lookupSelection({
           word: selected,
           range,

@@ -1,18 +1,20 @@
-/* 注入网页正文的高亮样式（只作用于 ReadFlow 自己加的节点） */
+/* 注入网页正文的已存词样式（对齐网站阅读页：克制绿色下划线，悬停才出浅底色与上方小标） */
 .rf-hl {
   position: relative;
   display: inline;
-  background: #d7ffb8;
-  color: #1a1a1a;
-  border-radius: 3px;
-  padding: 0 1px;
+  background: transparent;
+  color: inherit;
+  border-bottom: 2px solid #58cc02;
+  padding-bottom: 1px;
+  border-radius: 2px 2px 0 0;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .rf-hl:hover {
-  background: #a8e86a;
+  background: #eefae4;
 }
 
 .rf-gloss {
@@ -73,9 +75,9 @@
 
 /* P64：从侧边栏点击词条定位到网页高亮词时的脉冲提示 */
 @keyframes rf-hl-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0.75); background: #58cc02; color: #fff; }
-  60% { box-shadow: 0 0 0 8px rgba(88, 204, 2, 0); background: #a8e86a; color: #1a1a1a; }
-  100% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0); background: #d7ffb8; color: #1a1a1a; }
+  0% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0.75); background: #d7ffb8; }
+  60% { box-shadow: 0 0 0 8px rgba(88, 204, 2, 0); background: #eefae4; }
+  100% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0); background: transparent; }
 }
 
 .rf-hl-flash {
