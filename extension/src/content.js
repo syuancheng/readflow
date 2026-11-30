@@ -331,13 +331,8 @@
   }
 
   function renderBar() {
-    if (!bar || !config) return;
-    bar.style.display = "";
-    bar.querySelector(".rf-lang").value = config.language || "en";
-    bar.querySelector(".rf-count").textContent = String(words.length);
-    const err = bar.querySelector(".rf-err");
-    err.textContent = state?.syncError ? `同步失败：${state.syncError.slice(0, 40)}` : "";
-    err.title = state?.syncError || "";
+    // P64/P65：所有语言、词数与设置入口已收敛进 Chrome Side Panel，不再在网页右上角显示遮挡浮条
+    if (bar) bar.style.display = "none";
   }
 
   /* ---------- 高亮 ---------- */
@@ -1580,23 +1575,9 @@
         // 点在链接 / 按钮 / 输入框上：让网页自己处理
         if (e.target.closest?.(INTERACTIVE)) return;
 
-        // 单击普通正文单词：只有开启高亮/学习态时才触发单击，避免平时浏览误触；拖选/双击随时可用
-        if (!config?.enabled) {
-          if (panelState) closePanel();
-          return;
-        }
-        const at = wordAtPoint(e.clientX, e.clientY);
-        if (at) {
-          const same =
-            panelState && currentWord && at.word.toLowerCase() === currentWord.toLowerCase();
-          if (same) {
-            closePanel();
-            return;
-          }
-          void lookupSelection({ word: at.word, range: at.range, node: at.node, source: "word" });
-        } else {
-          closePanel();
-        }
+        // 外部网页不响应普通单击查词（避免误触干扰正常浏览），只用于关闭已打开的浮卡；
+        // 查词统一由按住拖选 / 双击选中（mouseup）触发。
+        if (panelState) closePanel();
       },
       false,
     );
