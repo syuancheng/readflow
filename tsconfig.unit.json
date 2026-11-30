@@ -24,6 +24,7 @@
     "src/lib/web-anchor.ts",
     "src/lib/learner/*.ts",
     "src/lib/teacher-notebook-store.ts",
+    "src/lib/translate-core.ts",
     "src/lib/cards/spec.ts",
     "src/lib/cards/validate.ts",
     "src/lib/cards/render.ts",

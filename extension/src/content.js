@@ -34,6 +34,13 @@
   let debounceTimer = null;
   /** P64：本页本次会话新收的词，实时同步给 Side Panel */
   let sessionWords = [];
+  /** P65：沉浸式双语对照翻译状态 */
+  let trActive = false;
+  let trSeq = 0;
+  let trObserver = null;
+  let trQueue = [];
+  let trRunning = false;
+  const trMeta = new WeakMap(); // el -> { state: 'queued'|'done', text, clones }
 
   /** 侧栏当前展示的数据；null = 收起 */
   let panelState = null;
@@ -396,7 +403,216 @@
       matchedWords: Array.from(byId.values()),
       sessionWords: sessionWords.slice(),
       onOwnSite: onOwnSite(),
+      translating: trActive,
     };
+  }
+
+  /* ---------- P65：沉浸式双语对照翻译引擎（按屏懒翻 + 保留行内代码/链接/公式） ---------- */
+
+  const TR_BLOCK_SEL = "p, li, h1, h2, h3, h4, blockquote, td, th, figcaption";
+  const TR_SKIP_ANCESTOR = "nav, header, footer, aside, pre, code, script, style, noscript, textarea, input, select, button, #rf-ext-host, .rf-tr-block";
+  const TR_INLINE_KEEP = "code, a, .katex, .MathJax";
+
+  function applyTranslateDisplayAttrs() {
+    const display = config?.translateDisplay || "wavy";
+    const bilingual = config?.bilingual !== false;
+    document.documentElement.setAttribute("data-rf-tr-display", display);
+    document.documentElement.setAttribute("data-rf-tr-bilingual", bilingual ? "1" : "0");
+  }
+
+  /** 判断文本是否值得翻译（含足够拉丁字母、不是纯中文或极短符号） */
+  function shouldTranslateText(text) {
+    const s = String(text || "").trim();
+    if (s.length < 12) return false;
+    const latin = (s.match(/[A-Za-z]/g) || []).length;
+    const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    return latin >= 6 && latin > cjk * 1.2;
+  }
+
+  /**
+   * 序列化段落文本，把行内 <code> / <a> / 公式替换成 {{RF0}} 占位符并保留克隆节点。
+   * 跳过 .rf-gloss（旧词上方中文小标签）和 .rf-tr-block。
+   */
+  function serializeBlockForTranslate(el) {
+    const clones = [];
+    function walk(node) {
+      if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || "";
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+      const tag = node.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return "";
+      if (node.classList?.contains("rf-gloss") || node.classList?.contains("rf-tr-block")) return "";
+      if (node.matches?.(TR_INLINE_KEEP)) {
+        const idx = clones.length;
+        const clone = node.cloneNode(true);
+        // 清理克隆节点里可能存在的旧词小标签
+        clone.querySelectorAll?.(".rf-gloss").forEach((n) => n.remove());
+        clones.push(clone);
+        return `{{RF${idx}}}`;
+      }
+      let buf = "";
+      for (const child of node.childNodes) buf += walk(child);
+      return buf;
+    }
+    const text = walk(el).replace(/\s+/g, " ").trim();
+    return { text, clones };
+  }
+
+  /** 把含 {{RF0}} 占位符的中文译文还原成带真实 <code> / <a> / 公式的 DocumentFragment */
+  function buildTranslatedFragment(translated, clones) {
+    const frag = document.createDocumentFragment();
+    const re = /\{\{RF(\d+)\}\}/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(translated)) !== null) {
+      if (m.index > last) frag.appendChild(document.createTextNode(translated.slice(last, m.index)));
+      const idx = Number(m[1]);
+      if (clones[idx]) frag.appendChild(clones[idx].cloneNode(true));
+      last = m.index + m[0].length;
+    }
+    if (last < translated.length) frag.appendChild(document.createTextNode(translated.slice(last)));
+    return frag;
+  }
+
+  function wrapOriginalNodes(el) {
+    if (el.querySelector(":scope > .rf-tr-orig-node")) return;
+    const wrapper = document.createElement("span");
+    wrapper.className = "rf-tr-orig-node";
+    while (el.firstChild) wrapper.appendChild(el.firstChild);
+    el.appendChild(wrapper);
+  }
+
+  function unwrapOriginalNodes(el) {
+    const wrapper = el.querySelector(":scope > .rf-tr-orig-node");
+    if (!wrapper) return;
+    while (wrapper.firstChild) el.insertBefore(wrapper.firstChild, wrapper);
+    wrapper.remove();
+  }
+
+  async function drainTranslateQueue(mySeq) {
+    if (trRunning) return;
+    trRunning = true;
+    try {
+      while (trActive && mySeq === trSeq && trQueue.length > 0) {
+        const batch = trQueue.splice(0, 5);
+        const segments = [];
+        const valid = [];
+        for (const el of batch) {
+          const info = trMeta.get(el);
+          if (!info || !el.isConnected) continue;
+          segments.push(info.text);
+          valid.push({ el, info });
+          let box = el.querySelector(":scope > .rf-tr-block");
+          if (!box) {
+            wrapOriginalNodes(el);
+            box = document.createElement("span");
+            box.className = "rf-tr-block rf-tr-loading";
+            box.textContent = "翻译中…";
+            el.appendChild(box);
+          }
+        }
+        if (!segments.length) continue;
+
+        try {
+          const res = await send({
+            type: "rf:translate",
+            body: {
+              segments,
+              style: config?.translateStyle || "default",
+              targetLang: "zh",
+            },
+          });
+          if (!trActive || mySeq !== trSeq) break;
+          const payload = res?.json ?? res;
+          const list = Array.isArray(payload?.translations) ? payload.translations : [];
+          for (let i = 0; i < valid.length; i++) {
+            const { el, info } = valid[i];
+            const box = el.querySelector(":scope > .rf-tr-block");
+            if (!box) continue;
+            const tr = String(list[i] || "").trim();
+            if (!tr) {
+              box.remove();
+              unwrapOriginalNodes(el);
+              continue;
+            }
+            box.classList.remove("rf-tr-loading");
+            box.textContent = "";
+            box.appendChild(buildTranslatedFragment(tr, info.clones));
+            info.state = "done";
+          }
+        } catch (err) {
+          for (const { el } of valid) {
+            const box = el.querySelector(":scope > .rf-tr-block");
+            if (box && box.classList.contains("rf-tr-loading")) {
+              box.textContent = `翻译失败：${err.message || "请检查模型配置"}`;
+            }
+          }
+          break;
+        }
+      }
+    } finally {
+      trRunning = false;
+      if (trActive && mySeq === trSeq && trQueue.length > 0) {
+        void drainTranslateQueue(mySeq);
+      }
+    }
+  }
+
+  function startPageTranslation() {
+    if (onOwnSite()) return { ok: false, error: "ReadFlow 站内请直接使用阅读器顶部「双语」开关" };
+    stopPageTranslation(true);
+    trActive = true;
+    const mySeq = ++trSeq;
+    applyTranslateDisplayAttrs();
+
+    const candidates = Array.from(document.querySelectorAll(TR_BLOCK_SEL)).filter((el) => {
+      if (el.closest(TR_SKIP_ANCESTOR)) return false;
+      // 跳过嵌套容器（例如 li 里还有 p，只翻内层 p 避免重复翻两遍）
+      if (el.querySelector(TR_BLOCK_SEL)) return false;
+      return true;
+    });
+
+    trObserver = new IntersectionObserver(
+      (entriesList) => {
+        if (!trActive || mySeq !== trSeq) return;
+        let added = false;
+        for (const ent of entriesList) {
+          if (!ent.isIntersecting) continue;
+          const el = ent.target;
+          trObserver?.unobserve(el);
+          if (trMeta.has(el)) continue;
+          const { text, clones } = serializeBlockForTranslate(el);
+          if (!shouldTranslateText(text)) continue;
+          trMeta.set(el, { state: "queued", text, clones });
+          trQueue.push(el);
+          added = true;
+        }
+        if (added) void drainTranslateQueue(mySeq);
+      },
+      { rootMargin: "320px 0px" },
+    );
+
+    for (const el of candidates) trObserver.observe(el);
+    notifyPageSummary();
+    return { ok: true, translating: true };
+  }
+
+  function stopPageTranslation(silent = false) {
+    trActive = false;
+    trSeq++;
+    trQueue = [];
+    trObserver?.disconnect();
+    trObserver = null;
+    document.querySelectorAll(".rf-tr-block").forEach((n) => n.remove());
+    document.querySelectorAll(".rf-tr-orig-node").forEach((wrap) => {
+      const parent = wrap.parentNode;
+      if (!parent) return;
+      while (wrap.firstChild) parent.insertBefore(wrap.firstChild, wrap);
+      wrap.remove();
+    });
+    document.documentElement.removeAttribute("data-rf-tr-display");
+    document.documentElement.removeAttribute("data-rf-tr-bilingual");
+    if (!silent) notifyPageSummary();
+    return { ok: true, translating: false };
   }
 
   function notifyPageSummary() {
@@ -1264,10 +1480,18 @@
         sendResponse(scrollToWord(msg.wordId, msg.text, msg.openCard !== false));
         return false;
       }
+      if (msg?.type === "rf:togglePageTranslate") {
+        if (msg.style) config = { ...(config || {}), translateStyle: msg.style };
+        if (typeof msg.bilingual === "boolean") config = { ...(config || {}), bilingual: msg.bilingual };
+        if (msg.display) config = { ...(config || {}), translateDisplay: msg.display };
+        const want = typeof msg.active === "boolean" ? msg.active : !trActive;
+        sendResponse(want ? startPageTranslation() : stopPageTranslation());
+        return false;
+      }
       return false;
     });
 
-    // P64：侧边栏或弹窗修改设置 / 同步词表后，当前网页即时生效无需刷新
+    // P64/P65：侧边栏或弹窗修改设置 / 同步词表后，当前网页即时生效无需刷新
     chrome.storage?.onChanged?.addListener((changes, area) => {
       if (area === "sync") {
         const patch = {};
@@ -1276,12 +1500,18 @@
         if (changes.enabled) patch.enabled = changes.enabled.newValue;
         if (changes.language) patch.language = changes.language.newValue;
         if (changes.mode) patch.mode = changes.mode.newValue;
+        if (changes.translateStyle) patch.translateStyle = changes.translateStyle.newValue;
+        if (changes.bilingual) patch.bilingual = changes.bilingual.newValue;
+        if (changes.translateDisplay) patch.translateDisplay = changes.translateDisplay.newValue;
         if (Object.keys(patch).length) {
           config = { ...(config || {}), ...patch };
-          renderBar();
-          clearHighlights();
-          if (config.enabled && !onOwnSite()) applyHighlights();
-          else notifyPageSummary();
+          if (trActive) applyTranslateDisplayAttrs();
+          if (changes.enabled || changes.language || changes.token || changes.serverUrl) {
+            renderBar();
+            clearHighlights();
+            if (config.enabled && !onOwnSite()) applyHighlights();
+            else notifyPageSummary();
+          }
         }
       } else if (area === "local" && changes.words) {
         words = Array.isArray(changes.words.newValue) ? changes.words.newValue : [];

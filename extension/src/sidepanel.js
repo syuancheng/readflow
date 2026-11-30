@@ -98,13 +98,29 @@ function renderWordList() {
     .join("");
 }
 
+function renderTranslateState() {
+  const active = Boolean(currentSummary?.translating);
+  const btn = $("translate-btn");
+  btn.textContent = active ? "取消翻译" : "翻译该网页";
+  btn.style.background = active ? "#eefae4" : "";
+  btn.style.color = active ? "#245c00" : "";
+  btn.style.border = active ? "1px solid #cdebb6" : "";
+
+  if (currentState?.config?.token && !currentState?.syncError) {
+    $("status-text").textContent = active
+      ? "翻译态 · 双语运行中"
+      : `学习态 · 已同步 ${currentState.count} 词`;
+  }
+}
+
 function renderSummary(summary) {
   currentSummary = summary;
   const tab = summary?.tab;
   $("page-host").textContent = tab?.host || "当前页面";
   $("page-title-mini").textContent = tab?.title || "—";
   $("import-btn").disabled = !summary?.importable || !currentState?.config?.token;
-  $("translate-btn").disabled = !summary?.importable;
+  $("translate-btn").disabled = !summary?.importable || !currentState?.config?.token;
+  renderTranslateState();
   renderWordList();
 }
 
@@ -203,8 +219,35 @@ $("enabled-switch").addEventListener("click", (e) => {
   void updateConfigPatch({ enabled: next });
 });
 
-$("translate-btn").addEventListener("click", () => {
-  showMsg("action-msg", "整页双语对照引擎将在下一步（P65）接入；当前可直接在左侧网页点词或划选查义收词。", "ok");
+$("translate-btn").addEventListener("click", async () => {
+  const want = !currentSummary?.translating;
+  const btn = $("translate-btn");
+  btn.disabled = true;
+  try {
+    const r = await send({
+      type: "rf:togglePageTranslate",
+      tabId: currentSummary?.tab?.id,
+      active: want,
+      style: currentState?.config?.translateStyle || "default",
+      bilingual: currentState?.config?.bilingual !== false,
+      display: currentState?.config?.translateDisplay || "wavy",
+    });
+    if (r?.ok === false) {
+      showMsg("action-msg", r.error || "切换翻译失败", "err");
+    } else {
+      if (currentSummary) currentSummary.translating = Boolean(r?.translating);
+      renderTranslateState();
+      showMsg(
+        "action-msg",
+        r?.translating ? "已开启按屏双语翻译，向下滚动自动续翻" : "已取消翻译，恢复纯英文学习态",
+        "ok",
+      );
+    }
+  } catch (err) {
+    showMsg("action-msg", err.message, "err");
+  } finally {
+    btn.disabled = !currentSummary?.importable || !currentState?.config?.token;
+  }
 });
 
 async function runImport(force = false) {
@@ -295,7 +338,9 @@ chrome.runtime.onMessage.addListener((msg) => {
       matchedWords: msg.summary.matchedWords || [],
       sessionWords: msg.summary.sessionWords || [],
       onOwnSite: Boolean(msg.summary.onOwnSite),
+      translating: Boolean(msg.summary.translating),
     };
+    renderTranslateState();
     renderWordList();
   }
 });

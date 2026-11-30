@@ -81,3 +81,62 @@
 .rf-hl-flash {
   animation: rf-hl-pulse 1.1s ease-out;
 }
+
+/* ---------------- P65：网页沉浸式双语对照译文样式 ---------------- */
+.rf-tr-block {
+  display: block;
+  margin-top: 4px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.94em;
+  line-height: 1.65;
+  font-weight: 400;
+  color: #2b352b;
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+
+.rf-tr-block.rf-tr-loading {
+  color: #8c9a8c;
+  font-size: 0.85em;
+}
+
+/* 样式 1：下划波浪线（浅绿清透风） */
+html[data-rf-tr-display="wavy"] .rf-tr-block:not(.rf-tr-loading) {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: rgba(88, 167, 0, 0.52);
+  text-underline-offset: 4px;
+}
+
+/* 样式 2：弱化灰字 */
+html[data-rf-tr-display="muted"] .rf-tr-block:not(.rf-tr-loading) {
+  color: #6b766b;
+}
+
+/* 样式 3：悬停显示（默认轻模糊，适合先读英文再核对） */
+html[data-rf-tr-display="hover"] .rf-tr-block:not(.rf-tr-loading) {
+  filter: blur(4px);
+  opacity: 0.55;
+  cursor: pointer;
+}
+html[data-rf-tr-display="hover"] .rf-tr-block:not(.rf-tr-loading):hover {
+  filter: none;
+  opacity: 1;
+}
+
+/* 译文里保留的行内代码与超链接样式 */
+.rf-tr-block code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(88, 204, 2, 0.1);
+}
+.rf-tr-block a {
+  text-decoration: underline;
+  color: #2f6f00;
+}
+
+/* 仅译文模式：温和隐藏原文节点（切回双语立刻恢复） */
+html[data-rf-tr-bilingual="0"] .rf-tr-orig-node {
+  display: none !important;
+}

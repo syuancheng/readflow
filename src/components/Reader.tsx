@@ -682,6 +682,61 @@ export default function Reader({
   /** 拖动中的预览范围（按下即整词）；松手清空 */
   const [dragSel, setDragSel] = useState<{ pid: string; start: number; end: number } | null>(null);
   const [floats, setFloats] = useState<{ id: number; x: number; y: number; text: string }[]>([]);
+  /** P65：网站端默认关闭的「双语对照」次级开关（换文章自动重置为关） */
+  const [bilingualOn, setBilingualOn] = useState(false);
+  const [bilingualBusy, setBilingualBusy] = useState(false);
+  const [bilingualErr, setBilingualErr] = useState<string | null>(null);
+  const [bilingualMap, setBilingualMap] = useState<Record<string, string>>({});
+
+  async function toggleBilingual() {
+    if (bilingualOn) {
+      setBilingualOn(false);
+      return;
+    }
+    setBilingualOn(true);
+    setBilingualErr(null);
+    const pending = paragraphs.filter(
+      (p) =>
+        p.blockType !== "code" &&
+        p.blockType !== "image" &&
+        p.blockType !== "hr" &&
+        p.content.trim().length >= 8 &&
+        !bilingualMap[p.id],
+    );
+    if (pending.length === 0) return;
+    setBilingualBusy(true);
+    try {
+      for (let i = 0; i < pending.length; i += 6) {
+        const chunk = pending.slice(i, i + 6);
+        const res = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            segments: chunk.map((p) => p.content),
+            style: "default",
+            targetLang: "zh",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          setBilingualErr(data?.error || "翻译失败");
+          break;
+        }
+        const list: string[] = Array.isArray(data.translations) ? data.translations : [];
+        setBilingualMap((prev) => {
+          const next = { ...prev };
+          chunk.forEach((p, idx) => {
+            if (list[idx]) next[p.id] = list[idx];
+          });
+          return next;
+        });
+      }
+    } catch {
+      setBilingualErr("网络异常，翻译未完成");
+    } finally {
+      setBilingualBusy(false);
+    }
+  }
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   /** 悬停命中的已存批注区间：短语里的几个词属于同一条批注，整条一起亮 */
   const [hoverAnn, setHoverAnn] = useState<{
@@ -1491,6 +1546,17 @@ export default function Reader({
       {/* 左栏（61.8%）：正文 */}
       <div className="reader-main">
         <div className="duo-card reader-article-card">
+          <div className="mb-3 flex items-center justify-end gap-2">
+            {bilingualErr && <span className="text-xs font-bold text-danger">{bilingualErr}</span>}
+            <button
+              type="button"
+              className="rounded-lg border border-line bg-subtle px-3 py-1 text-xs font-bold text-ink-soft hover:text-ink"
+              onClick={() => void toggleBilingual()}
+              title="默认关闭，按需开启双语对照"
+            >
+              {bilingualOn ? (bilingualBusy ? "双语翻译中…" : "关闭双语对照") : "双语对照"}
+            </button>
+          </div>
           <div
             className="reading-body"
             ref={bodyRef}
@@ -1507,9 +1573,21 @@ export default function Reader({
                 if (hit) hitSec = hit;
               }
               const sec = hitSec;
+              const groupTr = bilingualOn
+                ? g.items.map((p) => bilingualMap[p.id]).filter(Boolean).join("\n")
+                : "";
               return (
                 <Fragment key={`g${gi}`}>
                   <GroupView group={g} rangeKeyByPara={rangeKeyByPara} />
+                  {groupTr && (
+                    <p
+                      data-rf-bilingual="1"
+                      onClick={(e) => e.stopPropagation()}
+                      className="mb-4 mt-1 text-sm leading-relaxed text-ink-soft"
+                    >
+                      {groupTr}
+                    </p>
+                  )}
                   {sec && (
                     <SectionMark
                       section={sec}

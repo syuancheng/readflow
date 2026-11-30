@@ -148,8 +148,8 @@ function snapshotPage() {
   const mdHref = document.querySelector('link[rel~="alternate"][type="text/markdown"]')?.getAttribute("href");
   const root = document.documentElement.cloneNode(true);
 
-  // 插件自己的工具条 / 卡片，以及高亮上方的中文释义小标签，都不能混进正文
-  root.querySelectorAll("#rf-ext-host, .rf-gloss").forEach((n) => n.remove());
+  // 插件自己的工具条 / 卡片，以及高亮上方的中文释义小标签、双语译文块，都不能混进正文
+  root.querySelectorAll("#rf-ext-host, .rf-gloss, .rf-tr-block").forEach((n) => n.remove());
   root.querySelectorAll(".rf-hl").forEach((n) => n.replaceWith(...n.childNodes));
 
   root
@@ -302,6 +302,7 @@ async function getTabSummary({ tabId } = {}) {
     matchedWords: Array.isArray(summary.matchedWords) ? summary.matchedWords : [],
     sessionWords: Array.isArray(summary.sessionWords) ? summary.sessionWords : [],
     onOwnSite: Boolean(summary.onOwnSite),
+    translating: Boolean(summary.translating),
   };
 }
 
@@ -371,6 +372,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return { ok: true };
         }
         return { ok: false, error: "当前浏览器不支持 Side Panel" };
+      }
+      case "rf:translate":
+        return apiRequest({ path: "/api/extension/translate", method: "POST", body: msg.body || {} }, 2);
+      case "rf:togglePageTranslate": {
+        const tab = await targetTab(msg.tabId);
+        if (!tab?.id) return { ok: false, error: "未找到当前标签页" };
+        const r = await sendToTab(tab.id, {
+          type: "rf:togglePageTranslate",
+          active: msg.active,
+          style: msg.style,
+          bilingual: msg.bilingual,
+          display: msg.display,
+        });
+        return r || { ok: false, error: "当前页面未加载插件脚本，刷新页面后再试" };
       }
       default:
         return { ok: false, error: "未知消息" };
