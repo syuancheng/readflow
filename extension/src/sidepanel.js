@@ -1,0 +1,303 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+let currentState = null;
+let currentSummary = null;
+let activeWordTab = "matched"; // "matched" | "session"
+
+function send(msg) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(msg, (res) => {
+      if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+      if (!res?.ok) return reject(new Error(res?.error || "后台出错"));
+      resolve(res.result);
+    });
+  });
+}
+
+function showMsg(id, text, kind = "") {
+  const el = $(id);
+  el.hidden = !text;
+  el.textContent = text;
+  el.className = `notice${kind ? ` ${kind}` : ""}`;
+}
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderState(state) {
+  currentState = state;
+  const c = state.config;
+  $("server").value = c.serverUrl || "";
+  $("token").value = c.token || "";
+  $("lang").value = c.language || "en";
+  $("translate-style").value = c.translateStyle || "default";
+  $("translate-display").value = c.translateDisplay || "wavy";
+  $("bilingual-switch").classList.toggle("on", c.bilingual !== false);
+  $("enabled-switch").classList.toggle("on", Boolean(c.enabled));
+
+  const dot = $("status-dot");
+  const txt = $("status-text");
+  if (!c.token) {
+    dot.classList.add("err");
+    txt.textContent = "未填写 Token";
+    $("settings-panel").hidden = false;
+  } else if (state.syncError) {
+    dot.classList.add("err");
+    txt.textContent = "同步失败 · 点击重试";
+  } else {
+    dot.classList.remove("err");
+    txt.textContent = `学习态 · 已同步 ${state.count} 词`;
+  }
+}
+
+function renderWordList() {
+  const listEl = $("word-list");
+  const matched = currentSummary?.matchedWords || [];
+  const session = currentSummary?.sessionWords || [];
+  $("matched-count").textContent = String(matched.length);
+  $("session-count").textContent = String(session.length);
+  $("tab-matched").classList.toggle("active", activeWordTab === "matched");
+  $("tab-session").classList.toggle("active", activeWordTab === "session");
+
+  if (!currentSummary?.importable) {
+    listEl.className = "empty-tip";
+    listEl.textContent = currentSummary?.reason || "打开任意英文网页即可查看本页词汇";
+    return;
+  }
+  if (currentSummary.onOwnSite) {
+    listEl.className = "empty-tip";
+    listEl.textContent = "当前在 ReadFlow 站内，无需插件高亮";
+    return;
+  }
+
+  const items = activeWordTab === "matched" ? matched : session;
+  if (!items.length) {
+    listEl.className = "empty-tip";
+    listEl.textContent =
+      activeWordTab === "matched"
+        ? "本页暂未命中已存旧词（点击网页单词即可查词并收进词库）"
+        : "本页还没有新收的词，在左侧网页点任意单词试试";
+    return;
+  }
+
+  listEl.className = "";
+  listEl.innerHTML = items
+    .map(
+      (w) => `
+      <button class="word-item" type="button" data-id="${esc(w.id)}" data-text="${esc(w.text)}">
+        <div>
+          <div class="word-main">${esc(w.text)}</div>
+          ${w.gloss ? `<div class="word-gloss">${esc(w.gloss)}</div>` : ""}
+        </div>
+        ${w.count ? `<span class="word-cnt">×${w.count}</span>` : `<span class="word-cnt">新收</span>`}
+      </button>`,
+    )
+    .join("");
+}
+
+function renderSummary(summary) {
+  currentSummary = summary;
+  const tab = summary?.tab;
+  $("page-host").textContent = tab?.host || "当前页面";
+  $("page-title-mini").textContent = tab?.title || "—";
+  $("import-btn").disabled = !summary?.importable || !currentState?.config?.token;
+  $("translate-btn").disabled = !summary?.importable;
+  renderWordList();
+}
+
+async function refreshTab() {
+  try {
+    const summary = await send({ type: "rf:getTabSummary" });
+    renderSummary(summary);
+  } catch {
+    renderSummary(null);
+  }
+}
+
+async function loadAll() {
+  try {
+    const state = await send({ type: "rf:getState" });
+    renderState(state);
+    await refreshTab();
+  } catch (err) {
+    $("status-dot").classList.add("err");
+    $("status-text").textContent = `初始化失败：${err.message}`;
+  }
+}
+
+async function updateConfigPatch(patch) {
+  try {
+    const next = await send({ type: "rf:setConfig", patch });
+    renderState(next);
+  } catch (err) {
+    showMsg("action-msg", `保存配置失败：${err.message}`, "err");
+  }
+}
+
+/* ---------- 事件绑定 ---------- */
+
+$("settings-toggle").addEventListener("click", () => {
+  $("settings-panel").hidden = !$("settings-panel").hidden;
+});
+$("settings-close").addEventListener("click", () => {
+  $("settings-panel").hidden = true;
+});
+
+$("save-settings").addEventListener("click", async () => {
+  const btn = $("save-settings");
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  showMsg("settings-msg", "");
+  try {
+    await send({
+      type: "rf:setConfig",
+      patch: {
+        serverUrl: $("server").value.trim(),
+        token: $("token").value.trim(),
+      },
+    });
+    const synced = await send({ type: "rf:sync" });
+    renderState(synced);
+    await refreshTab();
+    if (synced.syncError) {
+      showMsg("settings-msg", `同步失败：${synced.syncError}`, "err");
+    } else {
+      showMsg("settings-msg", `✓ 已同步 ${synced.count} 个词`, "ok");
+      setTimeout(() => {
+        $("settings-panel").hidden = true;
+      }, 600);
+    }
+  } catch (err) {
+    showMsg("settings-msg", `失败：${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "保存并同步";
+  }
+});
+
+$("sync-pill").addEventListener("click", async () => {
+  $("status-text").textContent = "同步中…";
+  try {
+    const synced = await send({ type: "rf:sync" });
+    renderState(synced);
+    await refreshTab();
+  } catch (err) {
+    $("status-dot").classList.add("err");
+    $("status-text").textContent = `同步失败`;
+    showMsg("action-msg", err.message, "err");
+  }
+});
+
+$("lang").addEventListener("change", (e) => void updateConfigPatch({ language: e.target.value }));
+$("translate-style").addEventListener("change", (e) => void updateConfigPatch({ translateStyle: e.target.value }));
+$("translate-display").addEventListener("change", (e) => void updateConfigPatch({ translateDisplay: e.target.value }));
+$("bilingual-switch").addEventListener("click", (e) => {
+  const next = !e.currentTarget.classList.contains("on");
+  void updateConfigPatch({ bilingual: next });
+});
+$("enabled-switch").addEventListener("click", (e) => {
+  const next = !e.currentTarget.classList.contains("on");
+  void updateConfigPatch({ enabled: next });
+});
+
+$("translate-btn").addEventListener("click", () => {
+  showMsg("action-msg", "整页双语对照引擎将在下一步（P65）接入；当前可直接在左侧网页点词或划选查义收词。", "ok");
+});
+
+async function runImport(force = false) {
+  const btn = $("import-btn");
+  btn.disabled = true;
+  btn.textContent = "正在导入…";
+  $("after-import").hidden = true;
+  showMsg("action-msg", "正在读取当前页面并发给 ReadFlow…");
+  try {
+    const r = await send({ type: "rf:importTab", tabId: currentSummary?.tab?.id, force });
+    $("open-read").href = r.readUrl;
+    $("after-import").hidden = false;
+    $("force-import").hidden = !r.duplicate;
+    if (r.duplicate) {
+      showMsg("action-msg", `这篇已经导入过了：《${r.title}》`, "ok");
+    } else {
+      const how = r.usedMarkdown ? "（官方 Markdown 原文）" : "";
+      showMsg("action-msg", `✓ 已导入《${r.title}》，共 ${r.wordCount.toLocaleString()} 词${how}`, "ok");
+    }
+  } catch (err) {
+    showMsg("action-msg", `导入失败：${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "导入到 ReadFlow 精读";
+  }
+}
+
+$("import-btn").addEventListener("click", () => void runImport(false));
+$("force-import").addEventListener("click", () => void runImport(true));
+
+$("tab-matched").addEventListener("click", () => {
+  activeWordTab = "matched";
+  renderWordList();
+});
+$("tab-session").addEventListener("click", () => {
+  activeWordTab = "session";
+  renderWordList();
+});
+$("open-notebook").addEventListener("click", async () => {
+  const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
+  await send({ type: "rf:openReadflow", url: `${base}/notebook` });
+});
+
+$("word-list").addEventListener("click", async (e) => {
+  const item = e.target.closest?.(".word-item");
+  if (!item) return;
+  try {
+    const r = await send({
+      type: "rf:scrollToWord",
+      tabId: currentSummary?.tab?.id,
+      wordId: item.dataset.id,
+      text: item.dataset.text,
+      openCard: true,
+    });
+    if (r && r.ok === false && r.error) showMsg("action-msg", r.error, "err");
+  } catch (err) {
+    showMsg("action-msg", err.message, "err");
+  }
+});
+
+$("chat-send").addEventListener("click", () => {
+  const q = $("chat-input").value.trim();
+  const hint = $("chat-hint");
+  hint.hidden = false;
+  hint.textContent = q
+    ? "结合当前网页的 AI 老师问答将在 P66 接入；目前可在左侧划选句子直接向 AI 老师提问。"
+    : "输入问题后发送（P66 将接入整页流式对话）。";
+});
+
+/* ---------- 实时监听标签页切换与页面词汇更新 ---------- */
+
+chrome.tabs?.onActivated?.addListener(() => {
+  showMsg("action-msg", "");
+  $("after-import").hidden = true;
+  void refreshTab();
+});
+
+chrome.tabs?.onUpdated?.addListener((_tabId, info, tab) => {
+  if (tab.active && (info.status === "complete" || info.url)) {
+    void refreshTab();
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === "rf:pageSummaryUpdated" && msg.summary && currentSummary) {
+    currentSummary = {
+      ...currentSummary,
+      matchedWords: msg.summary.matchedWords || [],
+      sessionWords: msg.summary.sessionWords || [],
+      onOwnSite: Boolean(msg.summary.onOwnSite),
+    };
+    renderWordList();
+  }
+});
+
+void loadAll();

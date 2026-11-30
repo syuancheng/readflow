@@ -9,6 +9,10 @@ const DEFAULTS = {
   token: "",
   enabled: true,
   language: "en",
+  mode: "learn", // "learn" | "translate"
+  translateStyle: "default", // "default" | "tech" | "casual"
+  bilingual: true,
+  translateDisplay: "wavy", // "wavy" | "muted" | "hover"
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -239,7 +243,70 @@ async function importTab({ tabId, force = false } = {}) {
   return { ...data, readUrl: `${config.serverUrl}${data.readPath}`, usedMarkdown: Boolean(markdown) };
 }
 
+/** 配置点击扩展图标直接打开 Chrome Side Panel（P64） */
+function enableSidePanelOnAction() {
+  if (chrome.sidePanel?.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  }
+}
+enableSidePanelOnAction();
+
+async function sendToTab(tabId, msg) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, msg);
+  } catch {
+    return null;
+  }
+}
+
+/** 获取当前活动标签页元数据 + 本页命中旧词 / 本页新收词（P64） */
+async function getTabSummary({ tabId } = {}) {
+  const tab = await targetTab(tabId);
+  if (!tab?.id) {
+    return {
+      tab: null,
+      importable: false,
+      reason: "未找到当前标签页",
+      matchedWords: [],
+      sessionWords: [],
+      onOwnSite: false,
+      contentReady: false,
+    };
+  }
+  const url = tab.url || "";
+  const importable = /^https?:/i.test(url);
+  let host = "";
+  if (importable) {
+    try {
+      host = new URL(url).host;
+    } catch {
+      host = "";
+    }
+  }
+  const base = {
+    tab: { id: tab.id, title: tab.title || url || "当前页面", url, host },
+    importable,
+    reason: importable ? "" : "浏览器内置页面不支持读取与高亮，打开任意英文网页试试",
+    matchedWords: [],
+    sessionWords: [],
+    onOwnSite: false,
+    contentReady: false,
+  };
+  if (!importable) return base;
+
+  const summary = await sendToTab(tab.id, { type: "rf:pageSummary" });
+  if (!summary) return base;
+  return {
+    ...base,
+    contentReady: true,
+    matchedWords: Array.isArray(summary.matchedWords) ? summary.matchedWords : [],
+    sessionWords: Array.isArray(summary.sessionWords) ? summary.sessionWords : [],
+    onOwnSite: Boolean(summary.onOwnSite),
+  };
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
+  enableSidePanelOnAction();
   await setConfig({});
 });
 
@@ -284,6 +351,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       case "rf:importTab":
         return importTab({ tabId: msg.tabId, force: msg.force === true });
+      case "rf:getTabSummary":
+        return getTabSummary({ tabId: msg.tabId });
+      case "rf:scrollToWord": {
+        const tab = await targetTab(msg.tabId);
+        if (!tab?.id) return { ok: false, error: "未找到当前标签页" };
+        const r = await sendToTab(tab.id, {
+          type: "rf:scrollToWord",
+          wordId: msg.wordId,
+          text: msg.text,
+          openCard: msg.openCard !== false,
+        });
+        return r || { ok: false, error: "当前页面尚未加载插件脚本，刷新页面后再试" };
+      }
+      case "rf:openSidePanel": {
+        const tab = await targetTab(msg.tabId);
+        if (chrome.sidePanel?.open && tab?.windowId != null) {
+          await chrome.sidePanel.open({ windowId: tab.windowId });
+          return { ok: true };
+        }
+        return { ok: false, error: "当前浏览器不支持 Side Panel" };
+      }
       default:
         return { ok: false, error: "未知消息" };
     }

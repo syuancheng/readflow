@@ -32,6 +32,8 @@
   let panel = null;
   let observer = null;
   let debounceTimer = null;
+  /** P64：本页本次会话新收的词，实时同步给 Side Panel */
+  let sessionWords = [];
 
   /** 侧栏当前展示的数据；null = 收起 */
   let panelState = null;
@@ -367,6 +369,69 @@
       if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
       node.parentNode.replaceChild(frag, node);
     }
+    notifyPageSummary();
+  }
+
+  /** P64：聚合本页已高亮旧词 + 本次新收词，供 Side Panel 展示 */
+  function collectPageSummary() {
+    const byId = new Map();
+    const marks = document.querySelectorAll(".rf-hl[data-rf-id]");
+    for (const el of marks) {
+      const id = el.dataset.rfId;
+      if (!id) continue;
+      const existing = byId.get(id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const glossEl = el.querySelector(".rf-gloss");
+        byId.set(id, {
+          id,
+          text: el.dataset.rfText || el.textContent || "",
+          gloss: glossEl ? glossEl.textContent || "" : "",
+          count: 1,
+        });
+      }
+    }
+    return {
+      matchedWords: Array.from(byId.values()),
+      sessionWords: sessionWords.slice(),
+      onOwnSite: onOwnSite(),
+    };
+  }
+
+  function notifyPageSummary() {
+    try {
+      chrome.runtime.sendMessage({ type: "rf:pageSummaryUpdated", summary: collectPageSummary() }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  function scrollToWord(wordId, fallbackText, openCard = true) {
+    const marks = Array.from(document.querySelectorAll(".rf-hl[data-rf-id]"));
+    const target =
+      marks.find((el) => el.dataset.rfId === String(wordId)) ||
+      (fallbackText
+        ? marks.find((el) => (el.dataset.rfText || "").toLowerCase() === String(fallbackText).toLowerCase())
+        : null);
+    if (!target) {
+      if (openCard && wordId) {
+        void openSaved(wordId, fallbackText || "");
+        return { ok: true, scrolled: false };
+      }
+      return { ok: false, error: "当前页面未找到该词的高亮位置" };
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.remove("rf-hl-flash");
+    void target.offsetWidth;
+    target.classList.add("rf-hl-flash");
+    setTimeout(() => target.classList.remove("rf-hl-flash"), 1200);
+    if (openCard) {
+      void openSaved(target.dataset.rfId, target.dataset.rfText || fallbackText || "");
+    }
+    return { ok: true, scrolled: true };
   }
 
   function connectObserver() {
@@ -711,6 +776,14 @@
       </div>
       <div class="rf-p-body">
         <section class="rf-dict">${dictHtml(s)}</section>
+        ${
+          s.memoryRecall && s.memoryRecall.length
+            ? `<section class="rf-recall" style="margin:10px 0;padding:10px 12px;border-radius:12px;background:#f1fbe7;border:1px solid #cceeb1;font-size:12px;line-height:1.5;color:#2f5e00;">
+                <div style="font-weight:700;">你 ${s.memoryRecall[0].daysAgo <= 0 ? "今天" : `${s.memoryRecall[0].daysAgo} 天前`}在《${esc(s.memoryRecall[0].textTitle)}》也查过它</div>
+                <div style="margin-top:4px;color:#3c3c3c;">“${esc(s.memoryRecall[0].sentence)}”</div>
+              </section>`
+            : ""
+        }
         ${threadTurns.length ? `<section class="rf-thread">${threadTurns.map(turnHtml).join("")}</section>` : ""}
         <section class="rf-ask">${askHtml()}</section>
         ${ctxHtml(s)}
@@ -763,6 +836,7 @@
       sourceUrl: location.href,
       imported: p.imported === true,
       feedbackEnabled: p.feedbackEnabled === true,
+      memoryRecall: Array.isArray(p.memoryRecall) ? p.memoryRecall : [],
       error: "",
       busy: false,
     };
@@ -953,8 +1027,10 @@
     if (!s?.contextId) return;
     try {
       await send({ type: "rf:unrecord", wordId: s.wordId, contextId: s.contextId });
+      sessionWords = sessionWords.filter((w) => String(w.id) !== String(s.wordId));
       closePanel();
       await resync();
+      notifyPageSummary();
     } catch (err) {
       s.error = `取消记录失败：${err.message}`;
       renderPanel();
@@ -1036,6 +1112,17 @@
       const payload = res?.json ?? res;
       if (!payload?.quote) throw new Error(payload?.error || "记录失败");
       applyPayload(payload);
+      if (payload.wordId) {
+        const gloss =
+          payload.dict?.entry?.translation?.split(/[\n；;]/)[0]?.trim() ||
+          payload.gloss ||
+          "";
+        sessionWords = [
+          { id: String(payload.wordId), text: payload.quote || quote, gloss, recordedAt: Date.now() },
+          ...sessionWords.filter((w) => String(w.id) !== String(payload.wordId)),
+        ];
+        notifyPageSummary();
+      }
       if (payload.autoExplain) triggerAI({ askKind: "auto" });
       void resync();
     } catch (err) {
@@ -1165,6 +1252,45 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && panelState) closePanel();
+    });
+
+    // P64：响应 Side Panel 的本页词汇查询与点击定位
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type === "rf:pageSummary") {
+        sendResponse(collectPageSummary());
+        return false;
+      }
+      if (msg?.type === "rf:scrollToWord") {
+        sendResponse(scrollToWord(msg.wordId, msg.text, msg.openCard !== false));
+        return false;
+      }
+      return false;
+    });
+
+    // P64：侧边栏或弹窗修改设置 / 同步词表后，当前网页即时生效无需刷新
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area === "sync") {
+        const patch = {};
+        if (changes.serverUrl) patch.serverUrl = changes.serverUrl.newValue;
+        if (changes.token) patch.token = changes.token.newValue;
+        if (changes.enabled) patch.enabled = changes.enabled.newValue;
+        if (changes.language) patch.language = changes.language.newValue;
+        if (changes.mode) patch.mode = changes.mode.newValue;
+        if (Object.keys(patch).length) {
+          config = { ...(config || {}), ...patch };
+          renderBar();
+          clearHighlights();
+          if (config.enabled && !onOwnSite()) applyHighlights();
+          else notifyPageSummary();
+        }
+      } else if (area === "local" && changes.words) {
+        words = Array.isArray(changes.words.newValue) ? changes.words.newValue : [];
+        entries = RF.buildEntries(words);
+        renderBar();
+        clearHighlights();
+        if (config?.enabled && !onOwnSite()) applyHighlights();
+        else notifyPageSummary();
+      }
     });
   }
 

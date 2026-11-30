@@ -5,6 +5,7 @@ import { deleteWordContexts } from "@/lib/word-store";
 import { pruneEmptyExcerpt, textIdOfContext } from "@/lib/extension-record";
 import { stripHash } from "@/lib/web-anchor";
 import { logLookup } from "@/lib/learner-store";
+import { memoryRecallFor } from "@/lib/teacher-notebook-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,7 +114,18 @@ export async function POST(req: Request) {
     } catch (err) {
       console.error("[learner] 记录插件查词事件失败:", err);
     }
-    return withCors(NextResponse.json(payload));
+    let memoryRecall: ReturnType<typeof memoryRecallFor> = [];
+    try {
+      memoryRecall = memoryRecallFor(
+        auth.user.id,
+        payload.dict?.lemmaForm ?? payload.quote,
+        payload.textId,
+        2,
+      );
+    } catch {
+      /* 唤醒查询失败不影响记词 */
+    }
+    return withCors(NextResponse.json({ ...payload, memoryRecall }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "记录失败";
     return extensionError(msg, 422);

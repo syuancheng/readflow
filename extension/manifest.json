@@ -1,12 +1,15 @@
 {
   "manifest_version": 3,
   "name": "ReadFlow · 网页阅读助手",
-  "version": "0.3.3",
-  "description": "把正在看的网页一键导入 ReadFlow；在任意网页高亮你存过的单词/短语，划词即可查词、收进词库。",
-  "permissions": ["storage", "activeTab", "scripting"],
+  "version": "0.4.0",
+  "description": "在侧边栏一键导入网页到 ReadFlow；在任意网页高亮旧词、划词查义收词，并支持翻译与学习双模式。",
+  "permissions": ["storage", "activeTab", "scripting", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "src/background.js"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel.html"
   },
   "content_scripts": [
     {
@@ -18,6 +21,6 @@
   ],
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "导入到 ReadFlow"
+    "default_title": "打开 ReadFlow 侧边栏"
   }
 }

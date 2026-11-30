@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ReadFlow · 侧边栏</title>
+    <style>
+      :root {
+        --bg-1: #e4f8d6;
+        --bg-2: #f6fcf2;
+        --bg-3: #eaf7e6;
+        --surface: #ffffff;
+        --subtle: #f4f9f1;
+        --green: #58cc02;
+        --green-deep: #245c00;
+        --green-edge: #46a302;
+        --green-soft: #eefae4;
+        --green-border: #cdebb6;
+        --ink: #222922;
+        --ink-2: #5d6b5d;
+        --ink-3: #8c9a8c;
+        --line: #e4ece1;
+        --red: #c62828;
+        --red-soft: #ffecec;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        background: linear-gradient(155deg, var(--bg-1) 0%, var(--bg-2) 48%, var(--bg-3) 100%);
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        padding: 12px;
+        gap: 10px;
+      }
+      [hidden] { display: none !important; }
+
+      /* 顶部状态与设置胶囊栏（仿混元清爽顶栏） */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(205, 235, 182, 0.8);
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        backdrop-filter: blur(8px);
+        transition: background 0.15s, border-color 0.15s;
+      }
+      .pill:hover { background: #fff; border-color: var(--green); }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 3px rgba(88, 204, 2, 0.2);
+      }
+      .dot.err { background: var(--red); box-shadow: 0 0 0 3px rgba(198, 40, 40, 0.18); }
+
+      /* 主体滚动区 */
+      .main {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* 白色大圆角主卡片 */
+      .card {
+        background: var(--surface);
+        border-radius: 18px;
+        padding: 14px;
+        box-shadow: 0 4px 20px rgba(40, 96, 12, 0.06);
+        border: 1px solid rgba(228, 236, 225, 0.9);
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .card-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .logo-badge {
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        background: var(--green);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+      }
+      .host-tag {
+        max-width: 140px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11px;
+        color: var(--ink-3);
+        background: var(--subtle);
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+
+      /* 语言切换行 */
+      .lang-row {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .lang-select {
+        width: 100%;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--subtle);
+        color: var(--ink);
+        font: inherit;
+        font-weight: 600;
+        padding: 0 10px;
+        text-align: center;
+        cursor: pointer;
+      }
+      .lang-arrow { color: var(--ink-3); font-size: 13px; }
+
+      /* 配置行 */
+      .opt-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 0;
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+      .opt-select {
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: right;
+      }
+      .opt-select:focus { outline: none; }
+      .switch {
+        width: 38px;
+        height: 22px;
+        border-radius: 999px;
+        border: 0;
+        background: #d5dfd2;
+        position: relative;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      .switch.on { background: var(--green); }
+      .switch::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+        transition: transform 0.15s;
+      }
+      .switch.on::after { transform: translateX(16px); }
+
+      /* 主按钮与导入按钮 */
+      .btn-primary {
+        width: 100%;
+        height: 40px;
+        margin-top: 10px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--green-deep);
+        color: #fff;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: opacity 0.15s, transform 0.1s;
+      }
+      .btn-primary:hover { opacity: 0.92; }
+      .btn-primary:active { transform: translateY(1px); }
+      .btn-primary:disabled { opacity: 0.45; cursor: default; }
+
+      .btn-import {
+        width: 100%;
+        height: 36px;
+        margin-top: 8px;
+        border-radius: 999px;
+        border: 1px solid var(--green-border);
+        background: var(--green-soft);
+        color: var(--green-deep);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        text-decoration: none;
+      }
+      .btn-import:hover { background: #e1f6d0; }
+      .btn-import:disabled { opacity: 0.45; cursor: default; }
+
+      .after-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .after-row .btn-import { margin-top: 0; flex: 1; }
+      .btn-ghost {
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink-2);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .notice {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        font-size: 12px;
+        background: var(--subtle);
+        color: var(--ink-2);
+      }
+      .notice.ok { background: var(--green-soft); color: var(--green-deep); }
+      .notice.err { background: var(--red-soft); color: var(--red); }
+
+      /* 中部 3 枚轻胶囊入口 */
+      .quick-pills {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+      .qpill {
+        height: 34px;
+        border-radius: 12px;
+        border: 1px solid rgba(205, 235, 182, 0.85);
+        background: rgba(255, 255, 255, 0.88);
+        color: var(--ink);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        transition: all 0.15s;
+      }
+      .qpill:hover { background: #fff; border-color: var(--green); }
+      .qpill.active {
+        background: var(--green-soft);
+        border-color: var(--green);
+        color: var(--green-deep);
+      }
+      .qbadge {
+        font-size: 11px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--green-deep);
+        border: 1px solid var(--green-border);
+      }
+
+      /* 本页词汇展开列表 */
+      .word-list-card {
+        background: var(--surface);
+        border-radius: 16px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        max-height: 220px;
+        overflow-y: auto;
+      }
+      .word-item {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .word-item:hover { background: var(--subtle); }
+      .word-main { font-weight: 700; color: var(--ink); }
+      .word-gloss { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+      .word-cnt {
+        flex-shrink: 0;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--green-deep);
+        background: var(--green-soft);
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+      .empty-tip {
+        text-align: center;
+        font-size: 12px;
+        color: var(--ink-3);
+        padding: 14px 6px;
+      }
+
+      /* 设置抽屉卡片 */
+      .settings-card label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink-2);
+        margin: 8px 0 4px;
+      }
+      .settings-card input {
+        width: 100%;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        padding: 0 10px;
+        font: inherit;
+        color: var(--ink);
+      }
+      .settings-card input:focus { outline: none; border-color: var(--green); }
+
+      /* 底部常驻 AI 网页问答框 */
+      .chat-box {
+        background: var(--surface);
+        border-radius: 18px;
+        padding: 10px 12px;
+        border: 1px solid rgba(205, 235, 182, 0.9);
+        box-shadow: 0 4px 18px rgba(40, 96, 12, 0.06);
+      }
+      .chat-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--green-deep);
+        margin-bottom: 6px;
+      }
+      .chat-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: var(--green-soft);
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .chat-input-wrap {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .chat-input {
+        flex: 1;
+        border: 0;
+        resize: none;
+        font: inherit;
+        font-size: 13px;
+        color: var(--ink);
+        background: transparent;
+        min-height: 36px;
+        max-height: 84px;
+        padding: 4px 0;
+      }
+      .chat-input:focus { outline: none; }
+      .send-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 0;
+        background: var(--green);
+        color: #fff;
+        font-weight: 800;
+        cursor: pointer;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+      }
+      .send-btn:hover { background: var(--green-edge); }
+      .chat-hint {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <button id="sync-pill" class="pill" title="点击立即重新同步词表">
+        <span id="status-dot" class="dot"></span>
+        <span id="status-text">连接中…</span>
+      </button>
+      <button id="settings-toggle" class="pill">设置</button>
+    </header>
+
+    <div class="main">
+      <!-- 设置面板（默认收起） -->
+      <section id="settings-panel" class="card settings-card" hidden>
+        <div class="card-head" style="margin-bottom: 6px;">
+          <div class="card-title">插件设置</div>
+          <button id="settings-close" class="btn-ghost" style="height:26px;font-size:12px;">收起</button>
+        </div>
+        <label for="server">ReadFlow 服务地址</label>
+        <input id="server" type="text" placeholder="http://127.0.0.1:3000" />
+        <label for="token">插件 Token（ReadFlow 设置 → 浏览器插件）</label>
+        <input id="token" type="password" placeholder="粘贴你的个人同步 Token" />
+        <button id="save-settings" class="btn-primary" style="height:36px;margin-top:12px;">保存并同步</button>
+        <div id="settings-msg" class="notice" hidden></div>
+      </section>
+
+      <!-- 主控白卡：网页翻译 & 一键导入 -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span class="logo-badge">R</span>
+            <span>网页阅读</span>
+          </div>
+          <span id="page-host" class="host-tag">当前页面</span>
+        </div>
+
+        <div class="lang-row">
+          <select id="lang" class="lang-select" title="源语言">
+            <option value="en">自动识别 (英)</option>
+            <option value="ja">日语</option>
+            <option value="fr">法语</option>
+            <option value="de">德语</option>
+            <option value="es">西班牙语</option>
+          </select>
+          <span class="lang-arrow">→</span>
+          <select id="target-lang" class="lang-select" disabled>
+            <option value="zh">简体中文</option>
+          </select>
+        </div>
+
+        <div class="opt-row">
+          <span>翻译风格</span>
+          <select id="translate-style" class="opt-select">
+            <option value="default">默认 ▾</option>
+            <option value="tech">技术文档 ▾</option>
+            <option value="casual">日常口语 ▾</option>
+          </select>
+        </div>
+
+        <div class="opt-row">
+          <span>双语对照</span>
+          <button id="bilingual-switch" class="switch on" type="button" aria-label="双语对照"></button>
+        </div>
+
+        <div class="opt-row">
+          <span>译文样式</span>
+          <select id="translate-display" class="opt-select">
+            <option value="wavy">下划波浪线 ▾</option>
+            <option value="muted">弱化灰字 ▾</option>
+            <option value="hover">悬停显示 ▾</option>
+          </select>
+        </div>
+
+        <div class="opt-row">
+          <span>网页旧词高亮</span>
+          <button id="enabled-switch" class="switch on" type="button" aria-label="启用网页高亮"></button>
+        </div>
+
+        <button id="translate-btn" class="btn-primary" type="button">翻译该网页</button>
+        <button id="import-btn" class="btn-import" type="button" disabled>导入到 ReadFlow 精读</button>
+
+        <div id="after-import" class="after-row" hidden>
+          <a id="open-read" class="btn-import" href="#" target="_blank">打开阅读 →</a>
+          <button id="force-import" class="btn-ghost" type="button" hidden>再导入一份</button>
+        </div>
+        <div id="action-msg" class="notice" hidden></div>
+      </section>
+
+      <!-- 中部 3 枚轻胶囊入口 -->
+      <nav class="quick-pills" aria-label="快捷切换">
+        <button id="tab-matched" class="qpill active" type="button">
+          本页旧词 <span id="matched-count" class="qbadge">0</span>
+        </button>
+        <button id="tab-session" class="qpill" type="button">
+          本页新收 <span id="session-count" class="qbadge">0</span>
+        </button>
+        <button id="open-notebook" class="qpill" type="button">档案本 ↗</button>
+      </nav>
+
+      <!-- 本页词汇列表区 -->
+      <section id="word-list-card" class="word-list-card">
+        <div id="word-list" class="empty-tip">打开任意英文网页即可查看本页命中的旧词</div>
+      </section>
+    </div>
+
+    <!-- 底部常驻 AI 网页问答区（P66 激活流式对话） -->
+    <section class="chat-box">
+      <div class="chat-top">
+        <span class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> 结合当前网页</span>
+        <span id="page-title-mini" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
+      </div>
+      <div class="chat-input-wrap">
+        <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，结合当前网页向 AI 老师提问…"></textarea>
+        <button id="chat-send" class="send-btn" type="button" title="发送">↑</button>
+      </div>
+      <div id="chat-hint" class="chat-hint" hidden></div>
+    </section>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
