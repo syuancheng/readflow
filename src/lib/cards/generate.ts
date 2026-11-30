@@ -277,7 +277,7 @@ function buildRun(user: Who, ctx: CardContext, answerId: string | undefined): Ru
     base = [...cached.messages, { role: "assistant", content: cached.assistantText }];
     learnerBlock = cached.learnerBlock ?? learnerBlockOfMessages(cached.messages);
   } else {
-    let profile: ReturnType<typeof learnerBlockFor> = { block: "", stable: "", volatile: "", detailed: false, personalized: false, rules: { can: [], cannot: [] } };
+    let profile: ReturnType<typeof learnerBlockFor> = { block: "", stable: "", volatile: "", notebook: "", detailed: false, personalized: false, rules: { can: [], cannot: [] } };
     try {
       profile = learnerBlockFor(user.id);
     } catch (err) {

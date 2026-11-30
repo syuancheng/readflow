@@ -18,6 +18,8 @@ import { EMPTY_BEHAVIOR_STATS } from "./learner/types";
 import { groupQuestions, validateNote, type NotePromptInput } from "./learner/note";
 import { formatRecentFeedback, RECENT_FEEDBACK_DAYS } from "./learner/recent-feedback";
 import { NIGHTLY_ANSWERED_MAX } from "./learner/nightly";
+import { buildNotebookPromptBlock } from "./learner/notebook-prompt";
+import { clearTeacherNotebook, listTeacherCards } from "./teacher-notebook-store";
 import {
   normalizeOverride,
   normalizeRules,
@@ -194,12 +196,34 @@ export function getProfileForPrompt(userId: string): PromptProfile {
 }
 
 /** 发给模型的画像文本不超过 LEARNER_BLOCK_MAX_CHARS，由 buildLearnerBlock 保证 */
-export function learnerBlockFor(userId: string): { block: string; stable: string; volatile: string; detailed: boolean; personalized: boolean; rules: TeachingRules } {
+export function learnerBlockFor(
+  userId: string,
+  scene: "reading" | "listening" = "reading",
+): {
+  block: string;
+  stable: string;
+  volatile: string;
+  notebook: string;
+  detailed: boolean;
+  personalized: boolean;
+  rules: TeachingRules;
+} {
   const p = getProfileForPrompt(userId);
-  if (!p.personalized) return { block: "", stable: "", volatile: "", detailed: false, personalized: false, rules: p.rules };
+  if (!p.personalized) {
+    return { block: "", stable: "", volatile: "", notebook: "", detailed: false, personalized: false, rules: p.rules };
+  }
   const recent = recentFeedbackFor(userId);
+  let notebook = "";
+  try {
+    const cards = listTeacherCards(userId, { statuses: ["confirmed"] });
+    notebook = buildNotebookPromptBlock(cards, scene);
+  } catch {
+    /* 观察卡读取失败时降级为空，不影响讲解 */
+  }
   // 没有可依据的档案：画像按个性化关闭处理；但明确规则仍生效——那不是「推断」，是学生的直接要求。
-  const usable = hasUsableProfile({ survey: p.survey, stats: p.stats, note: p.note, recentFeedbackCount: recent.count });
+  const usable =
+    hasUsableProfile({ survey: p.survey, stats: p.stats, note: p.note, recentFeedbackCount: recent.count }) ||
+    Boolean(notebook);
   const blockInput = {
     level: p.level,
     survey: p.survey,
@@ -213,6 +237,7 @@ export function learnerBlockFor(userId: string): { block: string; stable: string
     // P57：分层提示词用——稳定部分进用户层缓存，易变部分只放尾部
     stable: usable ? buildLearnerBlock({ ...blockInput, part: "stable" }) : "",
     volatile: usable ? buildLearnerBlock({ ...blockInput, part: "volatile" }) : "",
+    notebook,
     detailed: p.survey?.stylePref === "detailed",
     personalized: usable,
     rules: p.rules,
@@ -793,6 +818,7 @@ export function resetMemory(userId: string): void {
       )
       .run(now, now, userId);
     clearNoteHistory(userId);
+    clearTeacherNotebook(userId);
   })();
 }
 

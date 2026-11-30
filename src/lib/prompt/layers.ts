@@ -87,11 +87,16 @@ export function buildL0(): string {
   return `${persona}\n\n${CARD_SUGGESTION_ZH}\n\n${domainModeSection()}\n\n${customAskSection()}`;
 }
 
-/** L1：讲解要求 + 稳定档案；都为空则整层省略 */
-export function buildL1(input: { teachingRules?: string; stableProfile?: string }): string {
+/** L1：讲解要求 + 稳定档案 + 老师档案本（L3 活跃观察与教学法手册）；都为空则整层省略 */
+export function buildL1(input: {
+  teachingRules?: string;
+  stableProfile?: string;
+  notebookBlock?: string;
+}): string {
   const parts: string[] = [];
   if (input.teachingRules?.trim()) parts.push(input.teachingRules.trim());
   if (input.stableProfile?.trim()) parts.push(input.stableProfile.trim());
+  if (input.notebookBlock?.trim()) parts.push(input.notebookBlock.trim());
   return parts.join("\n\n");
 }
 
@@ -133,6 +138,7 @@ export function assembleExplain(params: ExplainParams): ChatTurn[] {
   const l1 = buildL1({
     teachingRules: params.teachingRules,
     stableProfile: params.learnerStable,
+    notebookBlock: params.notebookBlock,
   });
   const l2 = buildL2(params.articleBlock);
   const l3 = buildL3(params.sentenceWindow);

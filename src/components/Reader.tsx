@@ -71,6 +71,15 @@ type Pick = {
   initialDict?: DictResult | null;
   /** 这次选区采集的客观信号，随 /api/explain 送给模型（不是结论） */
   signals?: SelectionSignals;
+  /** P62c：跨文章历史原句唤醒 */
+  memoryRecall?: {
+    contextId: string;
+    textId: string | null;
+    textTitle: string;
+    quote: string;
+    sentence: string;
+    daysAgo: number;
+  }[];
 };
 
 /** 右栏 AI 对话串里的一段（P26）；AskReq 在 src/lib/ask-presets.ts */
@@ -1352,6 +1361,7 @@ export default function Reader({
               ...cur,
               contextId: data.contextId ?? cur.contextId,
               wordId: data.wordId ?? cur.wordId,
+              memoryRecall: Array.isArray(data.memoryRecall) ? data.memoryRecall : cur.memoryRecall,
             }
           : cur,
       );
@@ -2011,6 +2021,28 @@ function PickCard({
           {isPhrase ? "短语不在词典中" : "词典未收录"} ·{" "}
           {autoExplain ? "交给 AI 老师解释" : "可用 AI 解释"}
         </p>
+      )}
+
+      {/* P62c：跨文章记忆唤醒条 */}
+      {pick.memoryRecall && pick.memoryRecall.length > 0 && (
+        <div className="mt-3 rounded-xl border border-line bg-subtle px-3 py-2 text-xs">
+          <p className="font-extrabold text-brand-edge">
+            💡 你 {pick.memoryRecall[0].daysAgo <= 0 ? "今天" : `${pick.memoryRecall[0].daysAgo} 天前`}在《
+            {pick.memoryRecall[0].textTitle}》也查过它
+            {pick.memoryRecall.length > 1 ? `（另有 ${pick.memoryRecall.length - 1} 处）` : ""}
+          </p>
+          <p className="mt-1 text-ink-soft leading-relaxed line-clamp-2">
+            “{pick.memoryRecall[0].sentence}”
+          </p>
+          {pick.memoryRecall[0].textId && (
+            <a
+              href={`/texts/${pick.memoryRecall[0].textId}`}
+              className="mt-1 inline-block font-bold text-brand-edge hover:underline"
+            >
+              回看原文章 →
+            </a>
+          )}
+        </div>
       )}
 
       {/* 锚点信息 */}

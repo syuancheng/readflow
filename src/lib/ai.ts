@@ -1,6 +1,10 @@
 import { ASK_MAX_CHARS } from "./ask-presets";
 import { planHistory } from "./history-compress";
 import { assembleExplain } from "./prompt/layers";
+import {
+  formatMemoryRecallLines,
+  type MemoryRecallPromptItem,
+} from "./learner/notebook-prompt";
 import { MAX_REPLIES, REPLY_NOTE_MAX_CHARS, REPLY_TEXT_MAX_CHARS, type Reply } from "./ai-thread";
 import type { SentenceWindow } from "./prompt/sentence-window";
 import { resolveProvider, STREAM_RESET, type EnvMap, type SettingsMap } from "./config";
@@ -115,6 +119,10 @@ export type ExplainParams = {
   domainBlock?: string;
   /** 学生本人写下的硬性讲解要求，作为独立 system message 注入；不改上面的逐字快照 */
   teachingRules?: string;
+  /** P62c：老师档案本（L3 活跃观察 + 教学法手册），放入 L1 用户层保住前缀缓存 */
+  notebookBlock?: string;
+  /** P62c：跨文章历史原句唤醒，放入 L5 观察块尾部 */
+  memoryRecall?: MemoryRecallPromptItem[];
   /**
    * 同一批注内本轮之前的对话（历史问答），由服务端白名单校验后传入。
    * 空/不传时 explainTurns 仍是原来的 [system, user] 两条，逐字不变。
@@ -485,6 +493,10 @@ function observations(params: ExplainParams): string {
   }
   if (params.cardedBefore) {
     lines.push(`- 这个词已经做过卡（已推送到墨墨）`);
+  }
+  // P62c：跨文章历史原句唤醒（仅当有历史记录时追加，不影响原有快照）
+  if (params.memoryRecall && params.memoryRecall.length > 0) {
+    lines.push(...formatMemoryRecallLines(params.memoryRecall));
   }
   return `观察（客观信号，不是结论）：\n${lines.join("\n")}`;
 }

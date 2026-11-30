@@ -17,6 +17,7 @@ import { aiContextFor } from "@/lib/user-secrets";
 import { consumeAiQuota, quotaExceededMessage } from "@/lib/ai-quota";
 import type { SelectionSignals } from "@/lib/sentence";
 import { learnerBlockFor, linkExplainContext, logExplain, recordExplainUsage, saveAnswer } from "@/lib/learner-store";
+import { memoryRecallFor, type MemoryRecallItem } from "@/lib/teacher-notebook-store";
 import type { ChatUsage } from "@/lib/providers";
 import { sentenceWindowFor, promptLayout } from "@/lib/prompt/layout-flag";
 import { windowFromLayers } from "@/lib/prompt/layers";
@@ -116,7 +117,7 @@ export async function handleExplain(
 
   // P32 F4：画像只在这一处接入，网站与插件自动一致。开关关闭时 block 为空串、
   // personalized 为 false，提示词逐字回到旧规则。
-  let profile: ReturnType<typeof learnerBlockFor> = { block: "", stable: "", volatile: "", detailed: false, personalized: false, rules: { can: [], cannot: [] } };
+  let profile: ReturnType<typeof learnerBlockFor> = { block: "", stable: "", volatile: "", notebook: "", detailed: false, personalized: false, rules: { can: [], cannot: [] } };
   try {
     profile = learnerBlockFor(user.id);
   } catch (err) {
@@ -150,9 +151,12 @@ export async function handleExplain(
   // 查询失败不影响讲解（拿不到就不给观察，模型照常工作）。
   let otherTextLookups: number | undefined;
   let cardedBefore: boolean | undefined;
+  let memoryRecall: MemoryRecallItem[] = [];
   try {
     otherTextLookups = countOtherTextLookups(user.id, params.word, params.textId);
     cardedBefore = hasPushedCards(user.id, params.word);
+    const keyLemma = lemmaOf(params.word) || params.word.trim().toLowerCase();
+    memoryRecall = memoryRecallFor(user.id, keyLemma, params.textId, 2);
   } catch (err) {
     console.error("[cards] 观察信息查询失败:", err);
   }
@@ -174,6 +178,7 @@ export async function handleExplain(
           layout: "v2",
           learnerStable: profile.stable || undefined,
           learnerVolatile: profile.volatile || undefined,
+          notebookBlock: profile.notebook || undefined,
           articleBlock: domainBlockFor(params.textId, user.id) || undefined,
           sentenceWindow:
             sentenceWindowFor(user.id, params.textId, params.anchor) ??
@@ -189,6 +194,7 @@ export async function handleExplain(
     teachingRules: rulesText || undefined,
     otherTextLookups,
     cardedBefore: cardedBefore === true,
+    memoryRecall: memoryRecall.length > 0 ? memoryRecall : undefined,
     cardsEnabled: cardsOn,
     // P40：只有领域追问才注入，其他种类的批量与逐字快照都不受影响
     domainBlock: narrowAskKind(params.askKind) === "domain" ? domainBlockFor(params.textId, user.id) : "",

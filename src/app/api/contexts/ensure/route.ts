@@ -3,6 +3,7 @@ import { InvalidAnchorError, ensureContextByAnchor, type WordAnchor } from "@/li
 import { currentUser } from "@/lib/auth";
 import { lookup } from "@/lib/dict";
 import { backfillExplainContext, logLookup } from "@/lib/learner-store";
+import { memoryRecallFor } from "@/lib/teacher-notebook-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -80,7 +81,13 @@ export async function POST(req: Request) {
     } catch (err) {
       console.error("[learner] 记录查词事件失败:", err);
     }
-    return NextResponse.json(saved);
+    let memoryRecall: ReturnType<typeof memoryRecallFor> = [];
+    try {
+      memoryRecall = memoryRecallFor(user.id, saved.lemma || body.quote, body.textId, 2);
+    } catch {
+      /* 唤醒查询失败不影响收词 */
+    }
+    return NextResponse.json({ ...saved, memoryRecall });
   } catch (err) {
     if (err instanceof InvalidAnchorError) {
       return NextResponse.json({ error: err.message }, { status: 404 });

@@ -14,10 +14,33 @@ import { allSettings } from "./settings-store";
 import { resolveProvider } from "./config";
 import { completeChat } from "./providers";
 import { waitForForegroundIdle } from "./ai-priority";
-import { answeredFeedbackFor, notePromptInputFor, recordNoteError, saveNote } from "./learner-store";
+import {
+  answeredFeedbackFor,
+  getLearner,
+  getProfileForPrompt,
+  notePromptInputFor,
+  recordNoteError,
+  saveNote,
+} from "./learner-store";
 import { validateNote } from "./learner/note";
 import { buildNightlyNotePrompt } from "./learner/nightly";
 import { noteBlockReason, settleNoteAttempt, type NoteAttemptState } from "./learner/note-throttle";
+import {
+  BATCH_DIAGNOSE_MAX_ITEMS,
+  buildBatchDiagnosePrompt,
+  parseBatchDiagnoseResponse,
+  preClassifyEvent,
+  type BatchDiagnoseItem,
+  type ParsedPedagogyPatch,
+} from "./learner/diagnose";
+import { applyDiagnosesToCards, type DiagnosisHit } from "./learner/cards-state";
+import {
+  countRecentActiveTexts,
+  listTeacherCards,
+  loadUndiagnosedEventGroups,
+  saveDiagnosisPatch,
+  type EventDiagnosisMark,
+} from "./teacher-notebook-store";
 
 /** 同一时刻每个用户只允许一个生成任务 */
 const running = new Set<string>();
@@ -88,11 +111,193 @@ async function generateNote(userId: string): Promise<NoteRunResult> {
       return "failed";
     }
     saveNote(userId, v.note, "nightly");
+    // P62b：顺带执行一次结构化归因与 L3/L4 增量 Patch（独立容错，不拖垮旧笔记）
+    try {
+      await organizeTeacherNotebookNow(userId, { bypassThrottle: true });
+    } catch (err) {
+      console.error("[learner] P62b 结构化档案整理失败:", err);
+    }
     succeeded = true;
     return "ok";
   } finally {
     // 成功、校验失败、模型抛错 / 60 秒超时，都算一次尝试；失败写入 1 小时冷却起点。
     const state = attempts.get(userId) ?? null;
     attempts.set(userId, settleNoteAttempt(state, { success: succeeded, now: Date.now() }));
+  }
+}
+
+export type OrganizeNotebookResult = {
+  ok: boolean;
+  ruleMatched: number;
+  aiDiagnosed: number;
+  savedCards: number;
+  addedMilestones: number;
+  markedEvents: number;
+  skippedReason?: string;
+};
+
+/** 同一时刻每个用户只允许一个档案本整理任务 */
+const organizing = new Set<string>();
+
+/**
+ * P62b：执行一次「规则预筛 → 受控 JSON 批量 AI 归因 → 状态机增量 Patch」完整整理。
+ * - 即使没有配置站级模型，也会先完成零成本的规则预筛与状态机毕业检查；
+ * - 有站级模型时，对剩余高价值碎片做一次批量受控 JSON 归因。
+ */
+export async function organizeTeacherNotebookNow(
+  userId: string,
+  opts?: { bypassThrottle?: boolean; now?: number },
+): Promise<OrganizeNotebookResult> {
+  if (organizing.has(userId)) {
+    return {
+      ok: false,
+      ruleMatched: 0,
+      aiDiagnosed: 0,
+      savedCards: 0,
+      addedMilestones: 0,
+      markedEvents: 0,
+      skippedReason: "整理任务正在进行中",
+    };
+  }
+  organizing.add(userId);
+  const now = opts?.now ?? Date.now();
+  try {
+    const learner = getLearner(userId);
+    const profile = getProfileForPrompt(userId);
+    const readingP20 = profile.stats?.vocab ?? profile.level?.vocab ?? null;
+    const groups = loadUndiagnosedEventGroups(userId, { since: learner.memory_reset_at, limit: 60 });
+    const existingCards = listTeacherCards(userId);
+
+    const hits: DiagnosisHit[] = [];
+    const eventMarks: EventDiagnosisMark[] = [];
+    const aiQueue: { group: (typeof groups)[number]; item: BatchDiagnoseItem }[] = [];
+    let ruleMatched = 0;
+
+    for (const g of groups) {
+      const pre = preClassifyEvent(
+        {
+          kind: g.kind,
+          via: g.via,
+          freqRank: g.freqRank,
+          isPhrase: g.isPhrase,
+          repeatCount: g.repeatCount,
+          hasExplain: g.hasExplain,
+        },
+        readingP20,
+      );
+      if (!pre.needsAi && pre.diagnosisId) {
+        ruleMatched += 1;
+        eventMarks.push({ eventIds: g.eventIds, diagnosisId: pre.diagnosisId, by: "rule" });
+        hits.push({
+          diagnosisId: pre.diagnosisId,
+          evidence: {
+            contextId: g.contextId,
+            textId: g.textId,
+            textTitle: g.textTitle,
+            quote: g.word,
+            sentence: g.sentence || g.word,
+            at: g.createdAt,
+          },
+        });
+      } else if (aiQueue.length < BATCH_DIAGNOSE_MAX_ITEMS) {
+        aiQueue.push({
+          group: g,
+          item: {
+            eventId: g.eventId,
+            via: g.via,
+            word: g.word,
+            sentence: g.sentence,
+            freqRank: g.freqRank,
+            asks: g.asks,
+            customQuestion: g.customQuestion,
+            feedback: g.feedback,
+            candidateId: pre.diagnosisId,
+          },
+        });
+      }
+    }
+
+    let aiDiagnosed = 0;
+    let pedagogyPatches: ParsedPedagogyPatch[] = [];
+    const provider = resolveProvider(allSettings(), process.env);
+
+    if (aiQueue.length > 0 && provider) {
+      const blocked = !opts?.bypassThrottle && Boolean(noteBlockReason(attempts.get(userId) ?? null, now));
+      if (!blocked) {
+        const prompt = buildBatchDiagnosePrompt({
+          readingP20,
+          items: aiQueue.map((q) => q.item),
+          existingCards: existingCards.map((c) => ({
+            id: c.id,
+            category: c.category,
+            diagnosisId: c.diagnosisId,
+            status: c.status,
+            summary: c.summary,
+            userLocked: c.userLocked,
+          })),
+        });
+        await waitForForegroundIdle();
+        const raw = await completeChat(
+          provider,
+          [
+            { role: "system", content: prompt.system },
+            { role: "user", content: prompt.user },
+          ],
+          { temperature: 0.2, maxTokens: 900 },
+        );
+        const parsed = parseBatchDiagnoseResponse(raw);
+        if (parsed.ok) {
+          pedagogyPatches = parsed.pedagogyPatches;
+          const byEventId = new Map(aiQueue.map((q) => [q.group.eventId, q.group]));
+          for (const d of parsed.diagnoses) {
+            const g = byEventId.get(d.eventId);
+            if (!g) continue;
+            eventMarks.push({ eventIds: g.eventIds, diagnosisId: d.diagnosisId, by: "ai" });
+            if (d.diagnosisId !== "none") {
+              aiDiagnosed += 1;
+              hits.push({
+                diagnosisId: d.diagnosisId,
+                summaryHint: d.reason || undefined,
+                evidence: {
+                  contextId: g.contextId,
+                  textId: g.textId,
+                  textTitle: g.textTitle,
+                  quote: g.word,
+                  sentence: g.sentence || g.word,
+                  at: g.createdAt,
+                },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const recentActiveTexts = countRecentActiveTexts(userId, 30, now);
+    const transition = applyDiagnosesToCards({
+      existingCards,
+      hits,
+      now,
+      recentActiveTexts,
+    });
+
+    const saved = saveDiagnosisPatch(userId, {
+      eventMarks,
+      upsertedCards: transition.upserted,
+      milestones: transition.milestones,
+      pedagogyPatches,
+      now,
+    });
+
+    return {
+      ok: true,
+      ruleMatched,
+      aiDiagnosed,
+      savedCards: saved.savedCards,
+      addedMilestones: saved.addedMilestones,
+      markedEvents: saved.markedEvents,
+    };
+  } finally {
+    organizing.delete(userId);
   }
 }
