@@ -6,20 +6,22 @@
     <title>ReadFlow · 侧边栏</title>
     <style>
       :root {
-        --bg-1: #f3fbf0;
-        --bg-2: #f8fdf6;
-        --bg-3: #f4fbf1;
+        --bg-1: #ffffff;
+        --bg-2: #ffffff;
+        --bg-3: #ffffff;
         --surface: #ffffff;
-        --subtle: #f7fcf4;
+        --subtle: #f6f8f6;
+        --accent: #1a1c1b;
+        --accent-hover: #2f3331;
         --green: #58cc02;
         --green-deep: #245c00;
         --green-edge: #46a302;
-        --green-soft: #f4fbf0;
-        --green-border: #dcefd0;
-        --ink: #222922;
-        --ink-2: #5d6b5d;
-        --ink-3: #8c9a8c;
-        --line: #e4ece1;
+        --green-soft: #f2fae9;
+        --green-border: #d9efc6;
+        --ink: #1e2320;
+        --ink-2: #556058;
+        --ink-3: #8c968f;
+        --line: #eaeeea;
         --red: #c62828;
         --red-soft: #ffecec;
       }
@@ -29,7 +31,10 @@
         height: 100%;
         font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         color: var(--ink);
-        background: linear-gradient(155deg, var(--bg-1) 0%, var(--bg-2) 48%, var(--bg-3) 100%);
+        background:
+          radial-gradient(ellipse 95% 26% at 50% 0%, rgba(164, 232, 122, 0.30) 0%, rgba(255, 255, 255, 0) 76%),
+          radial-gradient(ellipse 80% 22% at 88% 100%, rgba(178, 238, 140, 0.25) 0%, rgba(255, 255, 255, 0) 74%),
+          #ffffff;
       }
       body {
         display: flex;
@@ -52,18 +57,17 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 6px 12px;
+        padding: 5px 11px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid rgba(205, 235, 182, 0.85);
+        background: #ffffff;
+        border: 1px solid var(--line);
         color: var(--ink);
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
-        backdrop-filter: blur(8px);
         transition: background 0.15s, border-color 0.15s;
       }
-      .pill:hover { background: #fff; border-color: var(--green); }
+      .pill:hover { background: var(--subtle); border-color: var(--green-border); }
       .pill-icon {
         width: 30px;
         height: 30px;
@@ -143,43 +147,72 @@
         border-radius: 999px;
       }
 
-      /* 主按钮与导入按钮 */
-      .btn-primary {
-        width: 100%;
-        height: 40px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--green-deep);
-        color: #fff;
-        font: inherit;
+      .page-meta {
+        margin-bottom: 12px;
+      }
+      .page-title {
         font-size: 14px;
         font-weight: 600;
-        cursor: pointer;
-        transition: opacity 0.15s, transform 0.1s;
+        line-height: 1.4;
+        color: var(--ink);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
       }
-      .btn-primary:hover { opacity: 0.92; }
-      .btn-primary:active { transform: translateY(1px); }
-      .btn-primary:disabled { opacity: 0.45; cursor: default; }
+      .page-host {
+        margin-top: 3px;
+        font-size: 11.5px;
+        color: var(--ink-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
 
+      /* 主按钮与紧凑双列次按钮（翻译该网页 + 导入精读 / 本页新收） */
+      .btn-primary {
+        width: 100%;
+        height: 38px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s, transform 0.1s;
+      }
+      .btn-primary:hover { background: var(--accent-hover); }
+      .btn-primary:active { transform: translateY(1px); }
+      .btn-primary:disabled { opacity: 0.42; cursor: default; }
+
+      .sub-actions {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        margin-top: 8px;
+      }
       .btn-import {
         width: 100%;
-        height: 36px;
-        margin-top: 8px;
-        border-radius: 999px;
-        border: 1px solid var(--green-border);
-        background: var(--green-soft);
-        color: var(--green-deep);
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: #ffffff;
+        color: var(--ink);
         font: inherit;
-        font-size: 13px;
-        font-weight: 600;
+        font-size: 12.5px;
+        font-weight: 500;
         cursor: pointer;
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
+        gap: 5px;
         text-decoration: none;
+        transition: background 0.15s, border-color 0.15s;
       }
-      .btn-import:hover { background: #e1f6d0; }
+      .btn-import:hover { background: var(--subtle); border-color: #d6ddd7; }
       .btn-import:disabled { opacity: 0.45; cursor: default; }
 
       .after-row {
@@ -319,7 +352,7 @@
         cursor: pointer;
         transition: background 0.15s;
       }
-      .switch.on { background: var(--green); }
+      .switch.on { background: var(--accent); }
       .switch::after {
         content: "";
         position: absolute;
@@ -370,6 +403,7 @@
         line-height: 1.7;
       }
       .msg-user {
+        position: relative;
         align-self: flex-end;
         max-width: 88%;
         background: var(--green-soft);
@@ -382,6 +416,103 @@
         white-space: pre-wrap;
         word-break: break-word;
       }
+      .msg-user-bar {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 4px;
+      }
+      .msg-user-pin {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font: inherit;
+        font-size: 10.5px;
+        padding: 0;
+        cursor: pointer;
+        opacity: 0.72;
+      }
+      .msg-user-pin:hover { color: var(--green-deep); opacity: 1; }
+      .msg-user-pin.saved { color: var(--green-edge); opacity: 1; cursor: default; }
+
+      /* 设置页：自定义常用提问列表 */
+      .qp-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .qp-item {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: var(--subtle);
+        border: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--ink);
+        word-break: break-word;
+      }
+      .qp-del {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font-size: 15px;
+        line-height: 1;
+        padding: 0 2px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .qp-del:hover { color: var(--red); }
+      .qp-add-row {
+        display: flex;
+        gap: 6px;
+      }
+      .qp-add-row input {
+        flex: 1;
+        height: 32px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        padding: 0 10px;
+        font: inherit;
+        font-size: 12px;
+        color: var(--ink);
+      }
+      .qp-add-row input:focus { outline: none; border-color: var(--green); }
+      .qp-add-btn {
+        height: 32px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .qp-add-btn:hover { background: var(--accent-hover); }
+      .qp-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+      .qp-reset {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        padding: 0;
+      }
+      .qp-reset:hover { color: var(--green-deep); text-decoration: underline; }
       .msg-user-ctx {
         margin-top: 4px;
         font-size: 11px;
@@ -392,14 +523,13 @@
       }
       .msg-ai {
         align-self: stretch;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 12px 14px;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        padding: 2px 4px;
         color: var(--ink);
         font-size: 13.5px;
-        line-height: 1.7;
-        box-shadow: 0 2px 12px rgba(40, 96, 12, 0.04);
+        line-height: 1.72;
         word-break: break-word;
       }
       .msg-ai p { margin: 0 0 8px; }
@@ -409,21 +539,19 @@
       .msg-ai code {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 0.9em;
-        background: #f1f7ed;
+        background: #f3f6f2;
         padding: 1px 4px;
         border-radius: 4px;
       }
       .msg-ai strong { font-weight: 600; color: #1b241b; }
 
-      /* 侧边栏内嵌速查卡片（选中短词/短语时自动展示词典+一句话语境释义） */
+      /* 侧边栏内嵌速查区（无外框，直接融在白底里） */
       .msg-lookup {
         align-self: stretch;
-        background: var(--surface);
-        border: 1px solid var(--green-border);
-        border-radius: 16px;
-        padding: 11px 13px;
+        background: transparent;
+        border: 0;
+        padding: 4px 4px 2px;
         color: var(--ink);
-        box-shadow: 0 2px 12px rgba(40, 96, 12, 0.05);
       }
       .lk-head {
         display: flex;
@@ -451,7 +579,7 @@
       }
       .lk-speak {
         border: 1px solid var(--line);
-        background: #f8fbf6;
+        background: #ffffff;
         color: #4d6b3c;
         border-radius: 50%;
         width: 22px;
@@ -478,7 +606,7 @@
       .lk-cancel:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
       .lk-cancel:disabled { opacity: 0.45; cursor: default; }
       .lk-dict {
-        margin-top: 6px;
+        margin-top: 5px;
         font-size: 13px;
         line-height: 1.6;
         color: var(--ink-2);
@@ -486,13 +614,12 @@
         word-break: break-word;
       }
       .lk-ai {
-        margin-top: 7px;
-        padding: 7px 10px;
-        border-radius: 10px;
-        background: #f6fcf2;
-        border: 1px solid #e4f3d8;
-        font-size: 13px;
-        line-height: 1.6;
+        margin-top: 8px;
+        padding: 2px 0 2px 10px;
+        border-left: 2.5px solid var(--green-border);
+        background: transparent;
+        font-size: 13.5px;
+        line-height: 1.68;
         color: var(--ink);
         word-break: break-word;
       }
@@ -500,7 +627,7 @@
       .lk-ai p:first-child { font-size: 13.5px; font-weight: 500; color: var(--green-deep); }
       .lk-ai p:last-child { margin-bottom: 0; }
       .lk-foot {
-        margin-top: 7px;
+        margin-top: 6px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -508,6 +635,60 @@
         font-size: 11px;
         color: var(--ink-3);
       }
+
+      /* 老师建议制卡的轻量内联条 & 对话内制卡进度状态块（对齐网站 Reader.tsx） */
+      .card-suggest {
+        margin-top: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 10px;
+        border-radius: 10px;
+        background: var(--green-soft);
+        border: 1px solid var(--green-border);
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .card-suggest-btn {
+        border: 0;
+        background: var(--accent);
+        color: #fff;
+        border-radius: 999px;
+        padding: 2px 9px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .card-suggest-btn:hover { background: var(--accent-hover); }
+      .card-run {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 12px;
+        background: var(--subtle);
+        border: 1px solid var(--line);
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+      .card-run.ok { background: var(--green-soft); border-color: var(--green-border); color: var(--green-deep); }
+      .card-run.err { background: var(--red-soft); border-color: #f3c6c6; color: var(--red); }
+      .card-run-btn {
+        border: 0;
+        background: var(--accent);
+        color: #fff;
+        border-radius: 999px;
+        padding: 3px 10px;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .card-run-btn:hover { background: var(--accent-hover); }
       .lk-card-btn {
         border: 1px solid var(--green-border);
         background: var(--green-soft);
@@ -544,7 +725,7 @@
       .card-toast-msg { flex: 1; min-width: 0; line-height: 1.4; }
       .card-toast-btn {
         border: 0;
-        background: var(--green-deep);
+        background: var(--accent);
         color: #fff;
         border-radius: 999px;
         padding: 4px 10px;
@@ -554,7 +735,7 @@
         cursor: pointer;
         flex-shrink: 0;
       }
-      .card-toast-btn:hover { opacity: 0.9; }
+      .card-toast-btn:hover { background: var(--accent-hover); }
       .card-toast-x {
         border: 0;
         background: transparent;
@@ -565,6 +746,26 @@
         cursor: pointer;
         flex-shrink: 0;
       }
+
+      /* 划选 AI 回答后的轻巧「引用」浮钮（对齐网站阅读页） */
+      .ai-quote-pop {
+        position: fixed;
+        z-index: 60;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+        cursor: pointer;
+      }
+      .ai-quote-pop:hover { background: var(--accent-hover); }
       .msg-divider {
         display: flex;
         align-items: center;
@@ -585,11 +786,11 @@
       .chat-box {
         position: relative;
         flex-shrink: 0;
-        background: var(--surface);
-        border-radius: 18px;
+        background: #ffffff;
+        border-radius: 16px;
         padding: 9px 12px;
-        border: 1px solid rgba(205, 235, 182, 0.9);
-        box-shadow: 0 4px 18px rgba(40, 96, 12, 0.06);
+        border: 1px solid #e2e8e0;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
       }
       .chat-top {
         display: flex;
@@ -698,14 +899,15 @@
         font-size: 12.5px;
         font-weight: 500;
         color: var(--ink);
-        flex-shrink: 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .slash-desc {
         font-size: 11px;
         color: var(--ink-3);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        flex-shrink: 0;
       }
       .slash-btn {
         border: 1px solid var(--line);
@@ -743,16 +945,17 @@
         height: 30px;
         border-radius: 50%;
         border: 0;
-        background: var(--green);
+        background: #c5cbd0;
         color: #fff;
-        font-weight: 700;
         cursor: pointer;
         flex-shrink: 0;
         display: grid;
         place-items: center;
+        transition: background 0.15s;
       }
-      .send-btn:hover { background: var(--green-edge); }
-      .send-btn:disabled { opacity: 0.45; cursor: default; }
+      .send-btn.ready { background: var(--accent); }
+      .send-btn.ready:hover { background: var(--accent-hover); }
+      .send-btn:disabled { opacity: 0.5; cursor: default; }
       .chat-hint {
         margin-top: 6px;
         font-size: 11px;
@@ -767,6 +970,8 @@
       <button id="card-toast-close" class="card-toast-x" type="button" title="关闭">×</button>
     </div>
 
+    <button id="ai-quote-pop" class="ai-quote-pop" type="button" hidden>引用追问</button>
+
     <!-- ================= 视图 1：精简首页（只留最高频操作） ================= -->
     <div id="view-home" class="view">
       <header class="topbar">
@@ -779,33 +984,23 @@
 
       <div class="scroll-area">
         <section class="card">
-          <div class="card-head">
-            <div class="card-title">
-              <span class="logo-badge">R</span>
-              <span>网页阅读</span>
-            </div>
-            <span id="page-host" class="host-tag">当前页面</span>
+          <div class="page-meta">
+            <div id="page-title" class="page-title">当前页面</div>
+            <div id="page-host" class="page-host"></div>
           </div>
 
           <button id="translate-btn" class="btn-primary" type="button">翻译该网页</button>
-          <button id="import-btn" class="btn-import" type="button" disabled>导入到 ReadFlow 精读</button>
+
+          <div class="sub-actions">
+            <button id="import-btn" class="btn-import" type="button" disabled>导入精读</button>
+            <button id="open-words" class="btn-import" type="button">我的词库 ↗</button>
+          </div>
 
           <div id="after-import" class="after-row" hidden>
             <a id="open-read" class="btn-import" href="#" target="_blank">打开阅读 →</a>
             <button id="force-import" class="btn-ghost" type="button" hidden>再导入一份</button>
           </div>
           <div id="action-msg" class="notice" hidden></div>
-        </section>
-
-        <nav class="quick-pills" aria-label="快捷入口">
-          <button id="tab-session" class="qpill" type="button">
-            本页新收 <span id="session-count" class="qbadge">0</span>
-          </button>
-          <button id="open-notebook" class="qpill" type="button">我的档案 ↗</button>
-        </nav>
-
-        <section id="word-list-card" class="word-list-card" hidden>
-          <div id="word-list"></div>
         </section>
       </div>
     </div>
@@ -869,8 +1064,22 @@
           </div>
         </section>
 
+        <section class="card">
+          <div class="sec-label">常用提问（点击底部「常用提问」或输入 / 唤出）</div>
+          <div id="qp-list" class="qp-list"></div>
+          <div class="qp-add-row">
+            <input id="qp-input" type="text" placeholder="输入想保存的常用提问句子…" maxlength="120" />
+            <button id="qp-add" class="qp-add-btn" type="button">添加</button>
+          </div>
+          <div class="qp-foot">
+            <span>对话中发过的句子也可一键设为常用</span>
+            <button id="qp-reset" class="qp-reset" type="button">恢复默认</button>
+          </div>
+        </section>
+
         <section class="card settings-field">
           <div class="sec-label">账号与同步</div>
+          <button id="open-notebook" class="btn-import" type="button" style="margin-bottom:8px;">打开我的档案 ↗</button>
           <label for="server">ReadFlow 服务地址</label>
           <input id="server" type="text" placeholder="http://127.0.0.1:3000" />
           <label for="token">插件 Token（ReadFlow 设置 → 浏览器插件）</label>
@@ -886,7 +1095,7 @@
       <div id="slash-menu" class="slash-menu" hidden></div>
 
       <div class="chat-top">
-        <button id="slash-toggle" class="slash-btn" type="button" title="常用提问（快捷键 /）">/ 常用提问</button>
+        <button id="slash-toggle" class="slash-btn" type="button" title="常用提问（也支持输入 / 唤出）">常用提问 ▾</button>
         <button id="toggle-view-btn" class="chat-switch-btn" type="button">对话 ↗</button>
       </div>
 
@@ -899,7 +1108,11 @@
 
       <div class="chat-input-wrap">
         <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，或按 / 唤出常用提问…"></textarea>
-        <button id="chat-send" class="send-btn" type="button" title="发送">↑</button>
+        <button id="chat-send" class="send-btn" type="button" title="发送" aria-label="发送">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.2 2-12.2 2 .1 6.4Z" />
+          </svg>
+        </button>
       </div>
       <div id="chat-hint" class="chat-hint" hidden></div>
     </section>

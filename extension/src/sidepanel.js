@@ -29,12 +29,16 @@ let currentSummary = null;
 let currentView = "home"; // "home" | "chat" | "settings"
 let prevViewBeforeSettings = "home";
 
-let chatHistory = []; // [{ role: 'user'|'assistant'|'lookup', ... }]
+let chatHistory = []; // [{ role: 'user'|'assistant'|'lookup'|'divider', ... }]
 let chatPort = null;
 let chatStreaming = false;
 let lookupPort = null;
 let lookupSeq = 0;
-let selectedCtx = null; // { word, sentence, url, title }
+/** 当前对话聚焦的已查词（由上方速查卡片展示，不再在底部引用框重复显示） */
+let activeWordCtx = null; // { word, sentence, url, title }
+/** 底部显式引用框：仅在「左侧划选长句/段落」或「划选 AI 回答点击引用」时展示 */
+let explicitQuote = null; // { kind: 'passage' | 'ai_reply', text, sentence?, url?, title? }
+let pendingAiQuote = "";
 
 function send(msg) {
   return new Promise((resolve, reject) => {
@@ -120,23 +124,72 @@ function setView(view) {
 function renderSelectedCtx() {
   const box = $("sel-quote");
   const body = $("sel-quote-body");
-  if (selectedCtx?.word) {
+  if (explicitQuote?.text) {
     box.hidden = false;
-    body.textContent = selectedCtx.word;
-    body.title = selectedCtx.word;
-    $("chat-input").placeholder = "就选中内容提问，或按 / 唤出常用提问…";
+    body.textContent = explicitQuote.text;
+    body.title = explicitQuote.text;
+    $("chat-input").placeholder =
+      explicitQuote.kind === "ai_reply"
+        ? "针对引用的 AI 回答继续追问…"
+        : "就上面选中的这段内容向 AI 老师提问…";
   } else {
     box.hidden = true;
     body.textContent = "";
-    $("chat-input").placeholder = "输入问题，或按 / 唤出常用提问…";
+    $("chat-input").placeholder = activeWordCtx?.word
+      ? `就「${activeWordCtx.word}」继续提问，或按 / 唤出常用提问…`
+      : "输入问题，或按 / 唤出常用提问…";
   }
 }
 
-/* ---------- 折叠式 / 快捷键常用提问浮层 ---------- */
+/* ---------- 折叠式常用提问浮层（支持设置页自定义 + 对话中一键收藏） ---------- */
+
+const DEFAULT_QUICK_PROMPTS = [
+  "讲讲选中内容在原句里的词性、用法和常见搭配",
+  "拆解包含选中内容的整句话结构，指出主干和修饰关系",
+  "用选中内容在这句里的意思，再给 2 个地道英文例句并附中文翻译",
+  "用 3 句话总结这篇网页的核心要点",
+  "挑出这篇网页里 3 个最值得学的地道英文表达并结合原句讲解",
+];
 
 let slashOpen = false;
 let slashItems = [];
 let slashActiveIdx = 0;
+
+function getQuickPrompts() {
+  const saved = currentState?.config?.quickPrompts;
+  if (Array.isArray(saved)) return saved.filter((s) => typeof s === "string" && s.trim());
+  return DEFAULT_QUICK_PROMPTS;
+}
+
+async function saveQuickPrompts(list) {
+  const cleaned = list
+    .map((s) => String(s || "").trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 20);
+  await updateConfigPatch({ quickPrompts: cleaned });
+  renderQuickPromptsSettings();
+  renderChat();
+  if (slashOpen) openSlashMenu("");
+}
+
+function renderQuickPromptsSettings() {
+  const listEl = $("qp-list");
+  if (!listEl) return;
+  const prompts = getQuickPrompts();
+  if (!prompts.length) {
+    listEl.innerHTML = `<div style="font-size:12px;color:var(--ink-3);padding:4px 0;">还没有常用提问，在下方添加一句吧</div>`;
+    return;
+  }
+  listEl.innerHTML = prompts
+    .map(
+      (q, i) => `
+      <div class="qp-item">
+        <span>${esc(q)}</span>
+        <button class="qp-del" type="button" data-qp-del="${i}" title="删除">×</button>
+      </div>`,
+    )
+    .join("");
+}
 
 function latestActiveLookup() {
   for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -147,16 +200,11 @@ function latestActiveLookup() {
 }
 
 function getSlashPresets() {
-  if (selectedCtx?.word) {
+  const list = getQuickPrompts().map((q) => ({ title: q, desc: "", q }));
+  const focusWord = activeWordCtx?.word || "";
+  if (focusWord) {
     const activeLk = latestActiveLookup();
-    const list = [
-      { title: "词性与用法", desc: "词性、搭配与语境辨析", q: "讲讲选中内容在原句里的词性、用法和常见搭配" },
-      { title: "拆解句子结构", desc: "主干、修饰关系与难点", q: "拆解包含选中内容的整句话结构，指出主干和修饰关系" },
-      { title: "再给 2 个例句", desc: "同义地道例句 + 中文", q: "用选中内容在这句里的意思，再给 2 个地道英文例句并附中文翻译" },
-      { title: "通俗翻译这段", desc: "自然流畅中文译文", q: "把上面选中的这段内容翻译成自然流畅的中文" },
-      { title: "总结全文要点", desc: "3 句话概括当前网页", q: "用 3 句话总结这篇网页的核心要点" },
-    ];
-    if (activeLk && activeLk.word.toLowerCase() === selectedCtx.word.trim().toLowerCase()) {
+    if (activeLk && activeLk.word.toLowerCase() === focusWord.trim().toLowerCase()) {
       list.unshift({
         title: "做成卡片",
         desc: "生成复习卡片并同步到网站",
@@ -164,13 +212,9 @@ function getSlashPresets() {
         entry: activeLk,
       });
     }
-    return list;
   }
-  return [
-    { title: "总结全文要点", desc: "3 句话概括当前网页", q: "用 3 句话总结这篇网页的核心要点" },
-    { title: "挑 3 个好表达", desc: "地道英文表达 + 原句讲解", q: "挑出这篇网页里 3 个最值得学的地道英文表达并结合原句讲解" },
-    { title: "拆解最难长句", desc: "挑出 2 个难句讲清主干", q: "挑出这篇网页里最难的 2 个长难句并拆解主干结构" },
-  ];
+  list.push({ title: "管理常用提问…", desc: "去设置页增删", action: "managePrompts" });
+  return list;
 }
 
 function renderSlashMenu() {
@@ -223,6 +267,12 @@ function pickSlashPreset(idx) {
     void triggerSidePanelMakeCard(item.entry);
     return;
   }
+  if (item.action === "managePrompts") {
+    prevViewBeforeSettings = currentView === "settings" ? "home" : currentView;
+    setView("settings");
+    $("qp-input")?.focus();
+    return;
+  }
   void sendPageChat(item.q);
 }
 
@@ -249,49 +299,64 @@ function showCardToast({ word, status, cardCount, error, viewUrl }) {
   }, 9000);
 }
 
-function lookupCardBtnHtml(m, idx) {
-  if (!m.contextId || m.cancelled) return "";
-  const st = m.cardStatus || "none";
-  if (st === "generating") {
-    return `<button class="lk-card-btn" type="button" data-act="lk-card" data-idx="${idx}" disabled>制卡中…</button>`;
+function splitCardSuggestion(raw) {
+  const lines = String(raw || "").split(/\r?\n/);
+  let last = lines.length - 1;
+  while (last >= 0 && !lines[last].trim()) last--;
+  if (last < 0) return { body: "", suggestion: "" };
+  const line = lines[last].trim();
+  if (/^制卡建议\s*[：:]/.test(line)) {
+    return {
+      body: lines.slice(0, last).join("\n").trimEnd(),
+      suggestion: line.replace(/^制卡建议\s*[：:]\s*/, "").trim() || "建议做成复习卡片",
+    };
   }
-  if (st === "ready" || st === "pushed") {
-    return `<button class="lk-card-btn" type="button" data-act="lk-card" data-idx="${idx}">查看卡片 ↗</button>`;
-  }
-  if (st === "failed") {
-    return `<button class="lk-card-btn" type="button" data-act="lk-card" data-idx="${idx}">重试制卡</button>`;
-  }
-  return `<button class="lk-card-btn" type="button" data-act="lk-card" data-idx="${idx}">做成卡片</button>`;
+  return { body: String(raw || ""), suggestion: "" };
 }
 
-async function triggerSidePanelMakeCard(entry) {
+async function triggerSidePanelMakeCard(entry, { force = false, reuseRun = null } = {}) {
   if (!entry?.contextId || entry.cancelled) return;
+  if (currentView !== "chat") setView("chat");
   const st = entry.cardStatus || "none";
-  if (st === "generating") return;
-  if (st === "ready" || st === "pushed") {
+  if (st === "generating" && !force) return;
+  if ((st === "ready" || st === "pushed") && !force) {
     const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
     await send({ type: "rf:openReadflow", url: `${base}/words?status=pending` });
     return;
   }
   entry.cardStatus = "generating";
+  let runBlock = reuseRun;
+  if (!runBlock) {
+    chatHistory.push({ role: "user", content: "做成卡片" });
+    runBlock = {
+      role: "card_run",
+      contextId: entry.contextId,
+      word: entry.word,
+      status: "generating",
+      cardCount: 0,
+      error: "",
+    };
+    chatHistory.push(runBlock);
+  } else {
+    runBlock.status = "generating";
+    runBlock.error = "";
+  }
   renderChat();
   try {
     const res = await send({
       type: "rf:cardGenerate",
       contextId: entry.contextId,
       word: entry.word,
-      force: st === "failed",
+      force: force || st === "failed",
       tabId: currentSummary?.tab?.id,
     });
     if (res?.ok === false) throw new Error(res.error || "制卡发起失败");
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "制卡失败";
     entry.cardStatus = "failed";
+    runBlock.status = "failed";
+    runBlock.error = errMsg;
     renderChat();
-    showCardToast({
-      word: entry.word,
-      status: "failed",
-      error: err instanceof Error ? err.message : "制卡失败",
-    });
   }
 }
 
@@ -304,6 +369,7 @@ function renderState(state) {
   $("translate-style").value = c.translateStyle || "default";
   $("translate-display").value = c.translateDisplay || "wavy";
   $("bilingual-switch").classList.toggle("on", c.bilingual !== false);
+  renderQuickPromptsSettings();
 
   const dot = $("status-dot");
   const txt = $("status-text");
@@ -338,33 +404,14 @@ function renderTranslateState() {
 }
 
 function renderWordList() {
-  const card = $("word-list-card");
-  const listEl = $("word-list");
-  const session = currentSummary?.sessionWords || [];
-  $("session-count").textContent = String(session.length);
-  if (!session.length) {
-    card.hidden = true;
-    listEl.innerHTML = "";
-    return;
-  }
-  listEl.innerHTML = session
-    .map(
-      (w) => `
-      <button class="word-item" type="button" data-id="${esc(w.id)}" data-text="${esc(w.text)}">
-        <div>
-          <div class="word-main">${esc(w.text)}</div>
-          ${w.gloss ? `<div class="word-gloss">${esc(w.gloss)}</div>` : ""}
-        </div>
-        <span class="word-cnt">新收</span>
-      </button>`,
-    )
-    .join("");
+  /* 首页「本页新收」已替换为直达网站「我的词库 ↗」，保留空函数兼容现有调用 */
 }
 
 function renderSummary(summary) {
   currentSummary = summary;
   const tab = summary?.tab;
-  $("page-host").textContent = tab?.host || "当前页面";
+  $("page-title").textContent = tab?.title || tab?.host || "当前页面";
+  $("page-host").textContent = tab?.host || "";
   $("chat-page-title").textContent = tab?.title || "AI 老师对话";
   $("import-btn").disabled = !summary?.importable || !currentState?.config?.token;
   $("translate-btn").disabled = !summary?.importable || !currentState?.config?.token;
@@ -378,13 +425,33 @@ function renderChat() {
     stream.innerHTML = `<div class="chat-empty">侧边栏开启时，左侧划词将直接显示在这里，不再弹出遮挡浮卡。<br/>选中单词或短语会自动速查；选中长句可直接针对它提问。</div>`;
     return;
   }
+  const savedPromptSet = new Set(getQuickPrompts());
   stream.innerHTML = chatHistory
     .map((m, idx) => {
       if (m.role === "divider") {
         return `<div class="msg-divider"><span>切换至：${esc(m.label)}</span></div>`;
       }
       if (m.role === "user") {
-        return `<div class="msg-user">${esc(m.content)}</div>`;
+        const isSaved = savedPromptSet.has(String(m.content || "").trim());
+        const pinBtn = isSaved
+          ? `<button class="msg-user-pin saved" type="button" disabled>✓ 已存常用</button>`
+          : `<button class="msg-user-pin" type="button" data-act="pin-prompt" data-idx="${idx}">设为常用</button>`;
+        return `<div class="msg-user">${esc(m.content)}<div class="msg-user-bar">${pinBtn}</div></div>`;
+      }
+      if (m.role === "card_run") {
+        if (m.status === "generating") {
+          return `<div class="card-run"><span>正在为「${esc(m.word)}」制作复习卡片…</span></div>`;
+        }
+        if (m.status === "ready" || m.status === "pushed") {
+          return `<div class="card-run ok">
+            <span>✓ 「${esc(m.word)}」已生成${m.cardCount ? ` ${m.cardCount} 张` : ""}卡片</span>
+            <button class="card-run-btn" type="button" data-act="open-cards">去查看 →</button>
+          </div>`;
+        }
+        return `<div class="card-run err">
+          <span>制卡失败${m.error ? `：${esc(m.error)}` : ""}</span>
+          <button class="card-run-btn" type="button" data-act="retry-card" data-idx="${idx}">重试</button>
+        </div>`;
       }
       if (m.role === "lookup") {
         const ipa = m.phonetic ? `<span class="lk-ipa">/${esc(normalizePhonetic(m.phonetic))}/</span>` : "";
@@ -393,18 +460,30 @@ function renderChat() {
           : m.dictTrans
             ? `<div class="lk-dict">${esc(m.dictTrans)}</div>`
             : "";
+        const { body: cleanAiBody, suggestion: aiSuggest } = splitCardSuggestion(
+          (m.aiText || "").replace(/^(?:语境)?释义\s*[：:]\s*/gm, ""),
+        );
         const aiBody = m.aiError
           ? `<p style="color:var(--red);">${esc(m.aiError)}</p>`
-          : m.aiText
-            ? renderMd(m.aiText.replace(/^(?:语境)?释义\s*[：:]\s*/gm, ""))
+          : cleanAiBody
+            ? renderMd(cleanAiBody)
             : m.aiLoading
               ? `<p style="color:var(--ink-3);">正在生成语境释义…</p>`
               : "";
         const aiBlock = aiBody ? `<div class="lk-ai">${aiBody}</div>` : "";
+        const suggestBlock =
+          aiSuggest && m.contextId && !m.cancelled && m.cardStatus !== "ready" && m.cardStatus !== "pushed"
+            ? `<div class="card-suggest">
+                <span>${esc(aiSuggest)}</span>
+                <button class="card-suggest-btn" type="button" data-act="lk-card" data-idx="${idx}">做成卡片</button>
+              </div>`
+            : "";
         const footText = m.cancelled
           ? "已取消记录"
           : m.contextId
-            ? "✓ 已自动记入词库"
+            ? m.cardStatus === "ready" || m.cardStatus === "pushed"
+              ? "✓ 已自动记入词库 · 已制卡"
+              : "✓ 已自动记入词库"
             : m.dictLoading
               ? "记录中…"
               : "仅词典速查";
@@ -423,28 +502,49 @@ function renderChat() {
           </div>
           ${dictBlock}
           ${aiBlock}
-          <div class="lk-foot">
-            <span>${footText}</span>
-            ${lookupCardBtnHtml(m, idx)}
-          </div>
+          ${suggestBlock}
+          <div class="lk-foot"><span>${footText}</span></div>
         </div>`;
       }
+      const { body: aiMain, suggestion } = splitCardSuggestion(m.content || "");
+      const activeLk = latestActiveLookup();
+      const aiSuggestHtml =
+        suggestion && activeLk
+          ? `<div class="card-suggest">
+              <span>${esc(suggestion)}</span>
+              <button class="card-suggest-btn" type="button" data-act="make-active-card">做成卡片</button>
+            </div>`
+          : "";
       return `<div class="msg-ai">${
-        m.content ? renderMd(m.content) : `<p style="color:var(--ink-3);">AI 老师思考中…</p>`
-      }</div>`;
+        aiMain ? renderMd(aiMain) : `<p style="color:var(--ink-3);">AI 老师思考中…</p>`
+      }${aiSuggestHtml}</div>`;
     })
     .join("");
   stream.scrollTop = stream.scrollHeight;
 }
 
 function abortLookupPort() {
-  if (!lookupPort) return;
-  try {
-    lookupPort.disconnect();
-  } catch {
-    /* 忽略 */
+  if (lookupPort) {
+    try {
+      lookupPort.disconnect();
+    } catch {
+      /* 忽略 */
+    }
+    lookupPort = null;
   }
-  lookupPort = null;
+  // 清理被中途打断的旧速查卡片的加载状态，避免一直卡在「正在生成语境释义…」
+  for (const m of chatHistory) {
+    if (m.role === "lookup" && (m.aiLoading || m.dictLoading)) {
+      m.aiLoading = false;
+      m.dictLoading = false;
+    }
+  }
+}
+
+function hideAiQuotePop() {
+  pendingAiQuote = "";
+  const pop = $("ai-quote-pop");
+  if (pop) pop.hidden = true;
 }
 
 function resetChat() {
@@ -512,8 +612,9 @@ async function runSidePanelLookup(sel) {
           const cid = entry.contextId;
           void send({ type: "rf:cardState", contextId: cid })
             .then((st) => {
-              if (entry.contextId === cid && st?.status) {
-                entry.cardStatus = st.status;
+              const nextState = st?.state || st?.status;
+              if (entry.contextId === cid && nextState) {
+                entry.cardStatus = nextState;
                 renderChat();
               }
             })
@@ -626,10 +727,24 @@ async function sendPageChat(questionText) {
     $("chat-hint").textContent = "请先在「设置」里填好插件 Token";
     return;
   }
+  // 用户直接发「做成卡片 / 制卡」时，按网站同款交互直接发起制卡
+  if (/^(?:帮我|请|把这个|把这词)?\s*(?:做成?卡片|制卡|做张卡)[。！!]?$/.test(q)) {
+    $("chat-input").value = "";
+    const activeLk = latestActiveLookup();
+    if (!activeLk) {
+      $("chat-hint").hidden = false;
+      $("chat-hint").textContent = "请先在左侧网页划选一个词或短语，再发起制卡";
+      return;
+    }
+    $("chat-hint").hidden = true;
+    void triggerSidePanelMakeCard(activeLk);
+    return;
+  }
   // 发起提问自动切入全屏沉浸对话视图（对标混元图 2）
   if (currentView !== "chat") setView("chat");
   $("chat-hint").hidden = true;
   $("chat-input").value = "";
+  $("chat-send").classList.remove("ready");
 
   // 上下文智能隔离：只带「最新查词之后」的完整对话 + 一句「本页此前查过的词」极简摘要（既省 token 又不丢跨词对比能力）
   let topicStart = 0;
@@ -658,11 +773,24 @@ async function sendPageChat(questionText) {
   const historyForReq = earlierWords.length
     ? [{ role: "assistant", content: `本页此前查过的词：${earlierWords.slice(-8).join("；")}` }, ...recentTurns]
     : recentTurns;
-  const ctxLabel = selectedCtx?.word
-    ? `引用：${selectedCtx.word.slice(0, 36)}${selectedCtx.word.length > 36 ? "…" : ""}`
-    : currentSummary?.tab?.title || "";
 
-  chatHistory.push({ role: "user", content: q, ctxLabel });
+  // 解析本轮提问对应的上下文（显式引用优先，发送后自动清空显式引用；未显式引用时静默沿用当前速查词）
+  const quoteForSend = explicitQuote;
+  explicitQuote = null;
+  renderSelectedCtx();
+
+  const effectiveQuestion =
+    quoteForSend?.kind === "ai_reply"
+      ? `针对你刚才回答中的「${quoteForSend.text.slice(0, 300)}」：${q}`
+      : q;
+  const reqSelectedWord =
+    quoteForSend?.kind === "passage" ? quoteForSend.text : activeWordCtx?.word || "";
+  const reqSelectedSentence =
+    quoteForSend?.kind === "passage"
+      ? quoteForSend.sentence || quoteForSend.text
+      : activeWordCtx?.sentence || "";
+
+  chatHistory.push({ role: "user", content: q });
   const aiTurn = { role: "assistant", content: "" };
   chatHistory.push(aiTurn);
   chatStreaming = true;
@@ -721,9 +849,9 @@ async function sendPageChat(questionText) {
       url: page.url,
       title: page.title,
       pageText: page.text,
-      selectedWord: selectedCtx?.word || "",
-      selectedSentence: selectedCtx?.sentence || "",
-      question: q,
+      selectedWord: reqSelectedWord,
+      selectedSentence: reqSelectedSentence,
+      question: effectiveQuestion,
       history: historyForReq,
     },
   });
@@ -738,11 +866,64 @@ async function refreshTab() {
   }
 }
 
+/** 接收从左侧悬浮框点「在侧边栏深挖 →」转交过来的词与已有释义，直接切入对话页继续追问 */
+function applySidePanelHandoff(handoff) {
+  if (!handoff?.word) return;
+  activeWordCtx = {
+    word: handoff.word,
+    sentence: handoff.sentence || "",
+    url: handoff.url || currentSummary?.tab?.url || "",
+    title: handoff.title || currentSummary?.tab?.title || "",
+  };
+  explicitQuote = null;
+  renderSelectedCtx();
+  setView("chat");
+
+  // 避免重复插入同一个词
+  const last = chatHistory[chatHistory.length - 1];
+  if (!(last?.role === "lookup" && last.word === handoff.word && last.contextId === (handoff.contextId || ""))) {
+    if (chatHistory.length > 0) {
+      chatHistory.push({ role: "divider", label: handoff.word });
+    }
+    chatHistory.push({
+      role: "lookup",
+      word: handoff.word,
+      phonetic: handoff.phonetic || "",
+      dictTrans: handoff.dictTrans || "",
+      dictLoading: false,
+      aiText: handoff.aiText || "",
+      aiLoading: false,
+      aiError: "",
+      wordId: handoff.wordId || "",
+      contextId: handoff.contextId || "",
+      cardStatus: "none",
+      cancelled: false,
+      content: [handoff.word, handoff.dictTrans, handoff.aiText].filter(Boolean).join("\n"),
+    });
+    renderChat();
+  }
+  $("chat-input").focus();
+}
+
+async function consumePendingHandoff() {
+  try {
+    const data = await chrome.storage.local.get({ pendingSidePanelHandoff: null });
+    const h = data?.pendingSidePanelHandoff;
+    if (h && Date.now() - Number(h.at || 0) < 15_000) {
+      await chrome.storage.local.remove("pendingSidePanelHandoff");
+      applySidePanelHandoff(h);
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
 async function loadAll() {
   try {
     const state = await send({ type: "rf:getState" });
     renderState(state);
     await refreshTab();
+    await consumePendingHandoff();
   } catch (err) {
     $("status-dot").classList.add("err");
     $("status-text").textContent = `初始化失败：${err.message}`;
@@ -825,6 +1006,39 @@ $("bilingual-switch").addEventListener("click", (e) => {
   void updateConfigPatch({ bilingual: next });
 });
 
+async function addQuickPromptFromInput() {
+  const input = $("qp-input");
+  const text = String(input.value || "").trim();
+  if (!text) return;
+  const cur = getQuickPrompts();
+  if (!cur.includes(text)) {
+    await saveQuickPrompts([...cur, text]);
+  }
+  input.value = "";
+}
+$("qp-add").addEventListener("click", () => void addQuickPromptFromInput());
+$("qp-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    void addQuickPromptFromInput();
+  }
+});
+$("qp-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest?.("button[data-qp-del]");
+  if (!btn) return;
+  const idx = Number(btn.dataset.qpDel);
+  const cur = getQuickPrompts();
+  if (idx >= 0 && idx < cur.length) {
+    await saveQuickPrompts(cur.filter((_, i) => i !== idx));
+  }
+});
+$("qp-reset").addEventListener("click", async () => {
+  await updateConfigPatch({ quickPrompts: null });
+  renderQuickPromptsSettings();
+  renderChat();
+  if (slashOpen) openSlashMenu("");
+});
+
 $("translate-btn").addEventListener("click", async () => {
   const want = !currentSummary?.translating;
   const btn = $("translate-btn");
@@ -877,33 +1091,20 @@ async function runImport(force = false) {
     showMsg("action-msg", `导入失败：${err.message}`, "err");
   } finally {
     btn.disabled = false;
-    btn.textContent = "导入到 ReadFlow 精读";
+    btn.textContent = "导入精读";
   }
 }
 
 $("import-btn").addEventListener("click", () => void runImport(false));
 $("force-import").addEventListener("click", () => void runImport(true));
 
-$("tab-session").addEventListener("click", () => {
-  const card = $("word-list-card");
-  if ((currentSummary?.sessionWords || []).length > 0) {
-    card.hidden = !card.hidden;
-  } else {
-    showMsg("action-msg", "在左侧网页按住选中任意英文词或短语即可查义并收词");
-  }
+$("open-words").addEventListener("click", async () => {
+  const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
+  await send({ type: "rf:openReadflow", url: `${base}/words` });
 });
 $("open-notebook").addEventListener("click", async () => {
   const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
   await send({ type: "rf:openReadflow", url: `${base}/notebook` });
-});
-
-$("word-list").addEventListener("click", async (e) => {
-  const item = e.target.closest?.(".word-item");
-  if (!item) return;
-  selectedCtx = { word: item.dataset.text || "", sentence: "", url: currentSummary?.tab?.url || "", title: currentSummary?.tab?.title || "" };
-  renderSelectedCtx();
-  setView("chat");
-  $("chat-input").focus();
 });
 
 $("chat-stream").addEventListener("click", async (e) => {
@@ -917,6 +1118,40 @@ $("chat-stream").addEventListener("click", async (e) => {
     const idx = Number(btn.dataset.idx);
     const entry = chatHistory[idx];
     if (entry) void triggerSidePanelMakeCard(entry);
+    return;
+  }
+  if (btn.dataset.act === "make-active-card") {
+    const activeLk = latestActiveLookup();
+    if (activeLk) void triggerSidePanelMakeCard(activeLk);
+    return;
+  }
+  if (btn.dataset.act === "open-cards") {
+    const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
+    await send({ type: "rf:openReadflow", url: `${base}/words?status=pending` });
+    return;
+  }
+  if (btn.dataset.act === "retry-card") {
+    const idx = Number(btn.dataset.idx);
+    const runBlock = chatHistory[idx];
+    if (!runBlock || runBlock.role !== "card_run") return;
+    const entry = chatHistory.find((m) => m.role === "lookup" && m.contextId === runBlock.contextId) || {
+      contextId: runBlock.contextId,
+      word: runBlock.word,
+      cardStatus: "failed",
+      cancelled: false,
+    };
+    void triggerSidePanelMakeCard(entry, { force: true, reuseRun: runBlock });
+    return;
+  }
+  if (btn.dataset.act === "pin-prompt") {
+    const idx = Number(btn.dataset.idx);
+    const msgItem = chatHistory[idx];
+    const text = String(msgItem?.content || "").trim();
+    if (!text) return;
+    const cur = getQuickPrompts();
+    if (!cur.includes(text)) {
+      await saveQuickPrompts([text, ...cur]);
+    }
     return;
   }
   if (btn.dataset.act === "lk-cancel") {
@@ -956,6 +1191,7 @@ $("slash-menu").addEventListener("click", (e) => {
 });
 $("chat-input").addEventListener("input", () => {
   const val = $("chat-input").value;
+  $("chat-send").classList.toggle("ready", Boolean(val.trim()));
   if (val.startsWith("/")) {
     openSlashMenu(val.slice(1));
   } else if (slashOpen) {
@@ -993,10 +1229,53 @@ $("chat-input").addEventListener("keydown", (e) => {
   }
 });
 $("chat-ctx-clear").addEventListener("click", () => {
-  selectedCtx = null;
+  explicitQuote = null;
   renderSelectedCtx();
   if (slashOpen) openSlashMenu("");
 });
+
+/* 划选 AI 回答中的任意一句 → 弹出「引用追问」浮钮（对齐网站阅读页） */
+$("chat-stream").addEventListener("mouseup", () => {
+  const sel = window.getSelection?.();
+  const text = sel && !sel.isCollapsed ? sel.toString().trim() : "";
+  if (!text || text.length < 2) {
+    hideAiQuotePop();
+    return;
+  }
+  const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+  if (!anchorEl?.closest?.(".msg-ai, .lk-ai")) {
+    hideAiQuotePop();
+    return;
+  }
+  let rect = null;
+  try {
+    rect = sel.getRangeAt(0).getBoundingClientRect();
+  } catch {
+    rect = null;
+  }
+  if (!rect || (rect.width === 0 && rect.height === 0)) {
+    hideAiQuotePop();
+    return;
+  }
+  pendingAiQuote = text.slice(0, 600);
+  const pop = $("ai-quote-pop");
+  pop.hidden = false;
+  const top = Math.max(8, rect.top - 34);
+  const left = Math.max(10, Math.min(rect.left + rect.width / 2 - 36, window.innerWidth - 90));
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+});
+
+$("ai-quote-pop").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!pendingAiQuote) return;
+  explicitQuote = { kind: "ai_reply", text: pendingAiQuote };
+  hideAiQuotePop();
+  window.getSelection?.()?.removeAllRanges?.();
+  renderSelectedCtx();
+  $("chat-input").focus();
+});
+
 $("card-toast-open").addEventListener("click", async () => {
   $("card-toast").hidden = true;
   if (cardToastUrl) {
@@ -1011,6 +1290,9 @@ document.addEventListener("click", (e) => {
   if (slashOpen && !$("chat-box").contains(e.target)) {
     closeSlashMenu();
   }
+  if (pendingAiQuote && e.target !== $("ai-quote-pop") && !$("chat-stream").contains(e.target)) {
+    hideAiQuotePop();
+  }
 });
 
 /* ---------- 实时监听标签页切换、选区引用与翻译错误 ---------- */
@@ -1018,7 +1300,9 @@ document.addEventListener("click", (e) => {
 chrome.tabs?.onActivated?.addListener(() => {
   showMsg("action-msg", "");
   $("after-import").hidden = true;
-  selectedCtx = null;
+  activeWordCtx = null;
+  explicitQuote = null;
+  hideAiQuotePop();
   renderSelectedCtx();
   resetChat();
   void refreshTab();
@@ -1040,11 +1324,26 @@ chrome.runtime.onMessage.addListener((msg) => {
     };
     renderTranslateState();
     renderWordList();
+  } else if (msg?.type === "rf:sidePanelHandoff" && msg.handoff?.word) {
+    void chrome.storage.local.remove("pendingSidePanelHandoff").catch(() => {});
+    applySidePanelHandoff(msg.handoff);
   } else if (msg?.type === "rf:selectionContext" && msg.selection?.word) {
-    selectedCtx = msg.selection;
-    renderSelectedCtx();
     if (msg.selection.autoLookup) {
+      // 短词/短语：上方直接展示「切换至：xxx」与速查卡片，底部不再重复挂引用框
+      activeWordCtx = msg.selection;
+      explicitQuote = null;
+      renderSelectedCtx();
       void runSidePanelLookup(msg.selection);
+    } else {
+      // 长句/整段：不自动出速查卡，也不插入「切换至」，直接挂到底部引用框等你提问
+      explicitQuote = {
+        kind: "passage",
+        text: msg.selection.word,
+        sentence: msg.selection.sentence || "",
+        url: msg.selection.url || "",
+        title: msg.selection.title || "",
+      };
+      renderSelectedCtx();
     }
   } else if (msg?.type === "rf:translateError" && msg.error) {
     if (currentSummary) currentSummary.translating = false;
@@ -1055,6 +1354,11 @@ chrome.runtime.onMessage.addListener((msg) => {
     for (const m of chatHistory) {
       if (m.role === "lookup" && m.contextId === msg.contextId && msg.status) {
         m.cardStatus = msg.status;
+        touched = true;
+      } else if (m.role === "card_run" && m.contextId === msg.contextId && msg.status) {
+        m.status = msg.status;
+        m.cardCount = Number(msg.cardCount || 0);
+        m.error = msg.error || "";
         touched = true;
       }
     }

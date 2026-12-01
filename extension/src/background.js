@@ -13,6 +13,7 @@ const DEFAULTS = {
   translateStyle: "default", // "default" | "tech" | "casual"
   bilingual: true,
   translateDisplay: "wavy", // "wavy" | "muted" | "hover"
+  quickPrompts: null, // null = 使用内置默认常用提问；数组 = 用户自定义列表
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -355,9 +356,9 @@ function startCardPolling(contextId, word, tabId) {
         } catch {
           continue;
         }
-        const status = st?.status;
+        const status = st?.state || st?.status;
         if (status === "ready" || status === "pushed" || status === "failed") {
-          const cardCount = Number(st?.cardCount ?? st?.count ?? 0) || 0;
+          const cardCount = Number(st?.count ?? st?.cardCount ?? 0) || 0;
           await broadcastCardStatus(
             {
               type: "rf:cardStatusUpdated",
@@ -385,6 +386,35 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  // Chrome MV3 硬性要求：chrome.sidePanel.open() 必须在用户手势触发的同步调用栈里执行，
+  // 绝不能在任何 await 之后调用，否则会报 "may only be called in response to a user gesture"。
+  if (msg?.type === "rf:openSidePanel") {
+    const winId = _sender?.tab?.windowId;
+    const handoff = msg.handoff || null;
+    if (handoff) {
+      chrome.storage.local.set({ pendingSidePanelHandoff: { ...handoff, at: Date.now() } }).catch(() => {});
+    }
+    if (chrome.sidePanel?.open && winId != null) {
+      chrome.sidePanel
+        .open({ windowId: winId })
+        .then(() => {
+          if (handoff) {
+            // 若侧边栏本来就开着，直接即时推送；若刚打开，sidepanel.js 启动后会读 storage 消费
+            chrome.runtime.sendMessage({ type: "rf:sidePanelHandoff", handoff }, () => {
+              void chrome.runtime.lastError;
+            });
+          }
+          sendResponse({ ok: true, result: { ok: true } });
+        })
+        .catch((err) => {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
+      return true;
+    }
+    sendResponse({ ok: false, error: "当前浏览器不支持 Side Panel 或无法定位窗口" });
+    return false;
+  }
+
   (async () => {
     switch (msg?.type) {
       case "rf:getState":

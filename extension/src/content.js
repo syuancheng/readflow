@@ -356,11 +356,24 @@
       if (act === "speak") return speak(currentWord);
       if (act === "askSidePanel") {
         if (panelState) {
-          const q = panelState.quote;
-          const sent = sentenceText();
+          const s = panelState;
+          const aiText = threadTurns
+            .map((t) => shownText(t))
+            .filter(Boolean)
+            .join("\n\n");
+          const handoff = {
+            word: s.quote,
+            sentence: sentenceText(),
+            phonetic: s.phonetic || "",
+            dictTrans: RF.cleanTranslation(s.dict?.entry?.translation || ""),
+            aiText,
+            wordId: s.wordId || "",
+            contextId: s.contextId || "",
+            url: location.href,
+            title: document.title,
+          };
           closePanel();
-          broadcastSelection(q, sent, { autoLookup: false });
-          void send({ type: "rf:openSidePanel" }).catch(() => {});
+          void send({ type: "rf:openSidePanel", handoff }).catch(() => {});
         }
         return;
       }
@@ -1296,8 +1309,9 @@
       const ctxId = panelState.contextId;
       void send({ type: "rf:cardState", contextId: ctxId })
         .then((st) => {
-          if (panelState && panelState.contextId === ctxId && st?.status) {
-            panelState.cardStatus = st.status;
+          const nextState = st?.state || st?.status;
+          if (panelState && panelState.contextId === ctxId && nextState) {
+            panelState.cardStatus = nextState;
             renderPanel();
           }
         })
