@@ -316,6 +316,69 @@ async function getTabSummary({ tabId } = {}) {
 /** P66：实时追踪 Chrome Side Panel 是否处于打开状态（靠侧边栏的长连接计数） */
 let sidePanelPortCount = 0;
 
+/** 正在轮询中的制卡任务（按 contextId 去重） */
+const cardPollers = new Set();
+
+async function broadcastCardStatus(payload, preferredTabId) {
+  try {
+    chrome.runtime.sendMessage(payload, () => {
+      void chrome.runtime.lastError;
+    });
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    const tab = await targetTab(preferredTabId);
+    if (tab?.id) await sendToTab(tab.id, payload);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 后台轮询制卡状态：切走/关掉浮卡也不中断，完成后向侧边栏与网页广播通知 */
+function startCardPolling(contextId, word, tabId) {
+  if (!contextId || cardPollers.has(contextId)) return;
+  cardPollers.add(contextId);
+  (async () => {
+    try {
+      const config = await getConfig();
+      const viewUrl = `${config.serverUrl}/words?status=pending`;
+      for (let i = 0; i < 40; i++) {
+        await sleep(2500);
+        let st = null;
+        try {
+          const r = await apiRequest(
+            { path: `/api/extension/cards/state?contextId=${encodeURIComponent(contextId)}` },
+            1,
+          );
+          st = r?.json ?? null;
+        } catch {
+          continue;
+        }
+        const status = st?.status;
+        if (status === "ready" || status === "pushed" || status === "failed") {
+          const cardCount = Number(st?.cardCount ?? st?.count ?? 0) || 0;
+          await broadcastCardStatus(
+            {
+              type: "rf:cardStatusUpdated",
+              contextId,
+              word: word || "",
+              status,
+              cardCount,
+              error: st?.error || "",
+              viewUrl,
+            },
+            tabId,
+          );
+          return;
+        }
+      }
+    } finally {
+      cardPollers.delete(contextId);
+    }
+  })();
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   enableSidePanelOnAction();
   await setConfig({});
@@ -353,6 +416,36 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       case "rf:feedback":
         // 覆盖写入，重试幂等（同一段讲解只能反馈一次，可以改选）
         return apiRequest({ path: "/api/extension/feedback", method: "POST", body: msg.body || {} }, 2);
+      case "rf:cardGenerate": {
+        const contextId = String(msg.contextId || "").trim();
+        if (!contextId) return { ok: false, error: "缺少 contextId" };
+        const res = await apiRequest(
+          {
+            path: "/api/extension/cards/generate",
+            method: "POST",
+            body: {
+              contextId,
+              ...(msg.answerId ? { answerId: msg.answerId } : {}),
+              ...(msg.force === true ? { force: true } : {}),
+            },
+          },
+          1,
+        );
+        const data = res?.json ?? {};
+        if (data?.ok !== false) {
+          startCardPolling(contextId, String(msg.word || ""), msg.tabId ?? _sender?.tab?.id);
+        }
+        return data;
+      }
+      case "rf:cardState": {
+        const contextId = String(msg.contextId || "").trim();
+        if (!contextId) return { status: "none" };
+        const res = await apiRequest(
+          { path: `/api/extension/cards/state?contextId=${encodeURIComponent(contextId)}` },
+          1,
+        );
+        return res?.json ?? { status: "none" };
+      }
       case "rf:openReadflow": {
         const config = await getConfig();
         // 只允许打开 ReadFlow 自己的页面（网页里的 content script 也能发这个消息）
@@ -383,8 +476,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         return { ok: false, error: "当前浏览器不支持 Side Panel" };
       }
-      case "rf:isSidePanelOpen":
+      case "rf:isSidePanelOpen": {
+        // 优先用 Chrome 116+ 原生 getContexts 向浏览器内核实时查询（完全免疫 MV3 Service Worker 休眠重启）
+        if (typeof chrome.runtime.getContexts === "function") {
+          try {
+            const tab = await targetTab(msg.tabId);
+            const filter = {
+              contextTypes: ["SIDE_PANEL"],
+              ...(tab?.windowId != null ? { windowIds: [tab.windowId] } : {}),
+            };
+            const contexts = await chrome.runtime.getContexts(filter);
+            if (Array.isArray(contexts) && contexts.length > 0) return { open: true };
+            // 某些版本 windowIds 过滤可能偏严，再做一次不带 windowIds 的兜底检查
+            const all = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] });
+            return { open: Array.isArray(all) && all.length > 0 };
+          } catch {
+            /* 回退到端口计数 */
+          }
+        }
         return { open: sidePanelPortCount > 0 };
+      }
       case "rf:translate":
         return apiRequest({ path: "/api/extension/translate", method: "POST", body: msg.body || {} }, 2);
       case "rf:observeTranslate":

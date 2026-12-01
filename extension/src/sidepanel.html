@@ -496,19 +496,98 @@
         color: var(--ink);
         word-break: break-word;
       }
-      .lk-ai p { margin: 0; }
+      .lk-ai p { margin: 0 0 5px; }
+      .lk-ai p:first-child { font-size: 13.5px; font-weight: 500; color: var(--green-deep); }
+      .lk-ai p:last-child { margin-bottom: 0; }
       .lk-foot {
-        margin-top: 6px;
+        margin-top: 7px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
         font-size: 11px;
         color: var(--ink-3);
+      }
+      .lk-card-btn {
+        border: 1px solid var(--green-border);
+        background: var(--green-soft);
+        color: var(--green-deep);
+        border-radius: 999px;
+        padding: 2px 10px;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .lk-card-btn:hover:not(:disabled) { background: #e3f5d6; border-color: var(--green); }
+      .lk-card-btn:disabled { opacity: 0.55; cursor: default; }
+
+      /* 制卡完成顶部悬浮通知条 */
+      .card-toast {
+        position: fixed;
+        top: 10px;
+        left: 12px;
+        right: 12px;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border-radius: 13px;
+        background: var(--surface);
+        border: 1px solid var(--green-border);
+        box-shadow: 0 8px 24px rgba(32, 72, 12, 0.16);
+        font-size: 12px;
+        color: var(--ink);
+      }
+      .card-toast-msg { flex: 1; min-width: 0; line-height: 1.4; }
+      .card-toast-btn {
+        border: 0;
+        background: var(--green-deep);
+        color: #fff;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .card-toast-btn:hover { opacity: 0.9; }
+      .card-toast-x {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font-size: 16px;
+        line-height: 1;
+        padding: 0 2px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .msg-divider {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 2px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+      .msg-divider::before,
+      .msg-divider::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
       }
 
       /* 底部常驻输入框（首页与对话页共用） */
       .chat-box {
+        position: relative;
         flex-shrink: 0;
         background: var(--surface);
         border-radius: 18px;
-        padding: 10px 12px;
+        padding: 9px 12px;
         border: 1px solid rgba(205, 235, 182, 0.9);
         box-shadow: 0 4px 18px rgba(40, 96, 12, 0.06);
       }
@@ -516,9 +595,6 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--green-deep);
         margin-bottom: 6px;
       }
       .chat-tag {
@@ -584,24 +660,65 @@
         word-break: break-word;
       }
 
-      .chat-quick {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 6px;
-      }
-      .chat-chip {
+      /* 折叠式 / 快捷键常用提问浮层（不占输入框常驻空间，首页和对话页通用） */
+      .slash-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: calc(100% + 6px);
+        background: var(--surface);
         border: 1px solid var(--green-border);
+        border-radius: 14px;
+        padding: 6px;
+        box-shadow: 0 10px 28px rgba(32, 72, 12, 0.14);
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .slash-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 10px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .slash-item:hover,
+      .slash-item.active {
         background: var(--green-soft);
-        color: var(--green-deep);
+      }
+      .slash-title {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--ink);
+        flex-shrink: 0;
+      }
+      .slash-desc {
+        font-size: 11px;
+        color: var(--ink-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .slash-btn {
+        border: 1px solid var(--line);
+        background: var(--subtle);
+        color: var(--ink-2);
         border-radius: 999px;
-        padding: 3px 9px;
+        padding: 2px 9px;
         font: inherit;
         font-size: 11px;
         font-weight: 500;
         cursor: pointer;
       }
-      .chat-chip:hover { background: #e1f6d0; }
+      .slash-btn:hover { border-color: var(--green); color: var(--green-deep); }
 
       .chat-input-wrap {
         display: flex;
@@ -644,6 +761,12 @@
     </style>
   </head>
   <body>
+    <div id="card-toast" class="card-toast" hidden>
+      <span id="card-toast-msg" class="card-toast-msg"></span>
+      <button id="card-toast-open" class="card-toast-btn" type="button">去查看 →</button>
+      <button id="card-toast-close" class="card-toast-x" type="button" title="关闭">×</button>
+    </div>
+
     <!-- ================= 视图 1：精简首页（只留最高频操作） ================= -->
     <div id="view-home" class="view">
       <header class="topbar">
@@ -760,11 +883,10 @@
 
     <!-- ================= 底部常驻 AI 输入框（首页 & 全屏对话视图共用） ================= -->
     <section id="chat-box" class="chat-box">
+      <div id="slash-menu" class="slash-menu" hidden></div>
+
       <div class="chat-top">
-        <span class="chat-tag">
-          <span class="dot" style="width:6px;height:6px;box-shadow:none;"></span>
-          <span id="chat-ctx-label">结合当前网页</span>
-        </span>
+        <button id="slash-toggle" class="slash-btn" type="button" title="常用提问（快捷键 /）">/ 常用提问</button>
         <button id="toggle-view-btn" class="chat-switch-btn" type="button">对话 ↗</button>
       </div>
 
@@ -775,13 +897,8 @@
         <button id="chat-ctx-clear" class="chat-clear" type="button" title="取消引用">×</button>
       </div>
 
-      <div id="chat-quick" class="chat-quick">
-        <button class="chat-chip" type="button" data-q="用 3 句话总结这篇网页的核心要点">总结要点</button>
-        <button class="chat-chip" type="button" data-q="挑出 3 个最值得学的地道英文表达并结合原句讲解">挑 3 个好表达</button>
-      </div>
-
       <div class="chat-input-wrap">
-        <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，结合当前网页向 AI 老师提问…"></textarea>
+        <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，或按 / 唤出常用提问…"></textarea>
         <button id="chat-send" class="send-btn" type="button" title="发送">↑</button>
       </div>
       <div id="chat-hint" class="chat-hint" hidden></div>

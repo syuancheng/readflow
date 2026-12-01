@@ -206,6 +206,7 @@
     const inline = (line) =>
       escHtml(line).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
 
+    let isFirstContentLine = true;
     for (const raw of lines) {
       const line = raw.trim();
       if (!line) {
@@ -219,13 +220,16 @@
           inList = true;
         }
         out.push(`<li>${inline(line.replace(/^[-•]\s+/, ""))}</li>`);
+        isFirstContentLine = false;
         continue;
       }
       closeList();
-      if (/^释义\s*[：:]/.test(line)) {
-        out.push(`<p class="rf-gloss-line"><b>${inline(line)}</b></p>`);
+      const stripped = line.replace(/^(?:语境)?释义\s*[：:]\s*/, "");
+      if (isFirstContentLine) {
+        out.push(`<p class="rf-gloss-line">${inline(stripped)}</p>`);
+        isFirstContentLine = false;
       } else {
-        out.push(`<p>${inline(line)}</p>`);
+        out.push(`<p>${inline(stripped)}</p>`);
       }
     }
     closeList();

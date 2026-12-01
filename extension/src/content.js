@@ -22,9 +22,11 @@
   /** 服务端重试前会吐这个标记：丢掉它之前已经收到的半成品 */
   const STREAM_RESET = "\u0000RF_RESET\u0000";
 
-  /** 轻查词专用提示：只给当前语境下的一句话精准释义，不展开长篇语法和例句 */
+  /** 轻查词专用提示：第一行直接给精准中文义（无「释义：」前缀），第二行用 1-2 句结合原句搭配讲清语境含义 */
   const QUICK_GLOSS_PROMPT =
-    "只用一句话给出选中词/短语在这句话里的准确中文语境释义（格式：「语境释义：…」），严禁展开语法分析、句子成分、例句或任何多余解释。";
+    "按以下两段输出选中词/短语在这句话里的语境解释（严禁写「释义：」「语境释义：」等前缀，不要举额外例句，也不要拆解语法术语）：\n" +
+    "第一行：只给出它在当前语境下最贴切的 1～2 个中文意思（用分号隔开，简洁明了）。\n" +
+    "第二行：用 1～2 句自然流畅的中文，结合原句中的具体搭配说明它在这里指什么、为什么取这个意思。";
 
   let config = null;
   let words = [];
@@ -37,6 +39,8 @@
   let toastEl = null;
   let toastTimer = null;
   let shownSidepanelHint = false;
+  let cardToastEl = null;
+  let cardToastTimer = null;
   let observer = null;
   let debounceTimer = null;
   /** P64：本页本次会话新收的词，实时同步给 Side Panel */
@@ -175,6 +179,32 @@
       border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 400; cursor: pointer;
     }
     .rf-side-ask-btn:hover { background: #e5f5d9; }
+    .rf-p-foot-btns { display: inline-flex; align-items: center; gap: 6px; }
+    .rf-card-btn {
+      border: 1px solid #d9eec9; background: #fff; color: #2f5e00;
+      border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+    }
+    .rf-card-btn:hover:not(:disabled) { background: #f2faec; border-color: #9dd86c; }
+    .rf-card-btn:disabled { opacity: 0.55; cursor: default; }
+    .rf-card-toast {
+      position: fixed; top: 18px; right: 20px; z-index: 2147483647;
+      display: none; align-items: center; gap: 10px; max-width: min(360px, calc(100vw - 32px));
+      padding: 10px 14px; border-radius: 14px;
+      background: #ffffff; border: 1px solid #cdebb6;
+      box-shadow: 0 10px 28px rgba(32, 72, 12, 0.16);
+      font-size: 12.5px; color: #222922;
+    }
+    .rf-card-toast.on { display: flex; }
+    .rf-card-toast-msg { flex: 1; min-width: 0; line-height: 1.45; }
+    .rf-card-toast-btn {
+      border: 0; background: #245c00; color: #fff; border-radius: 999px;
+      padding: 4px 11px; font-size: 11.5px; font-weight: 500; cursor: pointer; flex-shrink: 0;
+    }
+    .rf-card-toast-btn:hover { opacity: 0.9; }
+    .rf-card-toast-x {
+      border: 0; background: transparent; color: #8c9a8c; font-size: 16px; line-height: 1;
+      padding: 0 2px; cursor: pointer; flex-shrink: 0;
+    }
     .rf-sp-toast {
       position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-6px);
       z-index: 2147483647; pointer-events: none; opacity: 0;
@@ -189,7 +219,7 @@
     .rf-fb-dot { color: #afafaf; }
     .rf-feedback-btn { border: 0; background: transparent; padding: 0; color: #6b6b6b; font-size: 12px; font-weight: 600; cursor: pointer; }
     .rf-feedback-btn.rf-feedback-on { color: #7a3cc0; font-weight: 700; }
-    .rf-gloss-line { color: #3f7f00; }
+    .rf-gloss-line { color: #245c00; font-size: 14px; font-weight: 500; margin-bottom: 5px; }
     .rf-gap { height: 6px; }
     .rf-retry { margin-top: 6px; border: 1px solid #e5e5e5; background: #fff; border-radius: 8px;
       padding: 4px 10px; font-size: 12px; font-weight: 700; color: #3c3c3c; cursor: pointer; }
@@ -265,6 +295,23 @@
     toastEl.className = "rf-sp-toast";
     shadow.appendChild(toastEl);
 
+    cardToastEl = document.createElement("div");
+    cardToastEl.className = "rf-card-toast";
+    shadow.appendChild(cardToastEl);
+
+    cardToastEl.addEventListener("click", (e) => {
+      const btn = e.target.closest?.("button");
+      if (!btn) return;
+      e.stopPropagation();
+      if (btn.dataset.act === "open-cards") {
+        const url = btn.dataset.url || `${config?.serverUrl || ""}/words?status=pending`;
+        void send({ type: "rf:openReadflow", url }).catch(() => {});
+        cardToastEl.classList.remove("on");
+      } else if (btn.dataset.act === "close-toast") {
+        cardToastEl.classList.remove("on");
+      }
+    });
+
     document.documentElement.appendChild(host);
 
     bar.addEventListener("click", (e) => {
@@ -315,6 +362,10 @@
           broadcastSelection(q, sent, { autoLookup: false });
           void send({ type: "rf:openSidePanel" }).catch(() => {});
         }
+        return;
+      }
+      if (act === "makeCard") {
+        void handleMakeCard();
         return;
       }
       if (act === "ask-toggle") {
@@ -1060,6 +1111,76 @@
     }
   }
 
+  function cardBtnHtml(s) {
+    if (!s?.contextId) return "";
+    const st = s.cardStatus || "none";
+    if (st === "generating") {
+      return `<button class="rf-card-btn" data-act="makeCard" type="button" disabled>制卡中…</button>`;
+    }
+    if (st === "ready" || st === "pushed") {
+      return `<button class="rf-card-btn" data-act="makeCard" type="button">查看卡片 ↗</button>`;
+    }
+    if (st === "failed") {
+      return `<button class="rf-card-btn" data-act="makeCard" type="button">重试制卡</button>`;
+    }
+    return `<button class="rf-card-btn" data-act="makeCard" type="button">做成卡片</button>`;
+  }
+
+  function showCardToast({ word, status, cardCount, error, viewUrl }) {
+    if (!cardToastEl) return;
+    const isOk = status === "ready" || status === "pushed";
+    const title = word ? `「${esc(word)}」` : "";
+    const msg = isOk
+      ? `✓ ${title}制卡完成${cardCount ? `（共 ${cardCount} 张）` : ""}`
+      : `制卡失败${error ? `：${esc(error)}` : ""}`;
+    const btn = isOk
+      ? `<button class="rf-card-toast-btn" data-act="open-cards" data-url="${esc(viewUrl || "")}" type="button">去查看 →</button>`
+      : "";
+    cardToastEl.innerHTML = `
+      <span class="rf-card-toast-msg">${msg}</span>
+      ${btn}
+      <button class="rf-card-toast-x" data-act="close-toast" type="button" title="关闭">×</button>
+    `;
+    cardToastEl.classList.add("on");
+    clearTimeout(cardToastTimer);
+    cardToastTimer = setTimeout(() => {
+      cardToastEl?.classList.remove("on");
+    }, 9000);
+  }
+
+  async function handleMakeCard() {
+    const s = panelState;
+    if (!s?.contextId) return;
+    const st = s.cardStatus || "none";
+    if (st === "generating") return;
+    if (st === "ready" || st === "pushed") {
+      const url = `${config?.serverUrl || ""}/words?status=pending`;
+      void send({ type: "rf:openReadflow", url }).catch(() => {});
+      return;
+    }
+    s.cardStatus = "generating";
+    renderPanel();
+    try {
+      const res = await send({
+        type: "rf:cardGenerate",
+        contextId: s.contextId,
+        word: s.quote,
+        force: st === "failed",
+      });
+      if (res?.ok === false) throw new Error(res.error || "制卡发起失败");
+    } catch (err) {
+      if (panelState && panelState.contextId === s.contextId) {
+        panelState.cardStatus = "failed";
+        renderPanel();
+      }
+      showCardToast({
+        word: s.quote,
+        status: "failed",
+        error: err instanceof Error ? err.message : "制卡失败",
+      });
+    }
+  }
+
   function renderPanel() {
     if (!panel) return;
     const s = panelState;
@@ -1107,7 +1228,10 @@
       </div>
       <div class="rf-p-foot">
         <span style="font-size:11px;color:#7c8a7c;">${s.readOnlyRecall ? "✓ 词库已存 · 只读回看" : s.contextId ? "✓ 已自动记入词库" : "查询中…"}</span>
-        <button class="rf-side-ask-btn" data-act="askSidePanel" type="button">在侧边栏深挖 →</button>
+        <div class="rf-p-foot-btns">
+          ${cardBtnHtml(s)}
+          <button class="rf-side-ask-btn" data-act="askSidePanel" type="button">在侧边栏深挖 →</button>
+        </div>
       </div>
     `;
     if (lastAnchorRect) positionPopover(lastAnchorRect);
@@ -1154,6 +1278,7 @@
       signals: p.signals || null,
       contextId: p.contextId || "",
       wordId: p.wordId || "",
+      cardStatus: "none",
       sourceUrl: location.href,
       imported: p.imported === true,
       feedbackEnabled: p.feedbackEnabled === true,
@@ -1167,6 +1292,17 @@
       status: "done",
     }));
     renderPanel();
+    if (panelState.contextId) {
+      const ctxId = panelState.contextId;
+      void send({ type: "rf:cardState", contextId: ctxId })
+        .then((st) => {
+          if (panelState && panelState.contextId === ctxId && st?.status) {
+            panelState.cardStatus = st.status;
+            renderPanel();
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   function closePanel() {
@@ -1719,6 +1855,19 @@
       }
       if (msg?.type === "rf:extractPageText") {
         sendResponse(extractPageText(8000));
+        return false;
+      }
+      if (msg?.type === "rf:cardStatusUpdated") {
+        if (panelState && panelState.contextId === msg.contextId && msg.status) {
+          panelState.cardStatus = msg.status;
+          renderPanel();
+        }
+        // 仅在侧边栏关闭时在网页内弹通知条，避免与侧边栏重复提示
+        void send({ type: "rf:isSidePanelOpen" })
+          .then((r) => {
+            if (!r?.open) showCardToast(msg);
+          })
+          .catch(() => showCardToast(msg));
         return false;
       }
       return false;
