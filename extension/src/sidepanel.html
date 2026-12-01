@@ -27,7 +27,7 @@
       html, body {
         margin: 0;
         height: 100%;
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         color: var(--ink);
         background: linear-gradient(155deg, var(--bg-1) 0%, var(--bg-2) 48%, var(--bg-3) 100%);
       }
@@ -36,15 +36,17 @@
         flex-direction: column;
         padding: 12px;
         gap: 10px;
+        overflow: hidden;
       }
       [hidden] { display: none !important; }
 
-      /* 顶部状态与设置胶囊栏（仿混元清爽顶栏） */
+      /* 顶部栏 */
       .topbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
+        flex-shrink: 0;
       }
       .pill {
         display: inline-flex;
@@ -52,8 +54,8 @@
         gap: 6px;
         padding: 6px 12px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.85);
-        border: 1px solid rgba(205, 235, 182, 0.8);
+        background: rgba(255, 255, 255, 0.88);
+        border: 1px solid rgba(205, 235, 182, 0.85);
         color: var(--ink);
         font-size: 12px;
         font-weight: 600;
@@ -62,6 +64,13 @@
         transition: background 0.15s, border-color 0.15s;
       }
       .pill:hover { background: #fff; border-color: var(--green); }
+      .pill-icon {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        justify-content: center;
+        font-size: 15px;
+      }
       .dot {
         width: 7px;
         height: 7px;
@@ -71,8 +80,15 @@
       }
       .dot.err { background: var(--red); box-shadow: 0 0 0 3px rgba(198, 40, 40, 0.18); }
 
-      /* 主体滚动区 */
-      .main {
+      /* 主视图容器 */
+      .view {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .scroll-area {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
@@ -81,7 +97,7 @@
         gap: 10px;
       }
 
-      /* 白色大圆角主卡片 */
+      /* 白色大圆角卡片 */
       .card {
         background: var(--surface);
         border-radius: 18px;
@@ -94,13 +110,13 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
       }
       .card-title {
         display: flex;
         align-items: center;
         gap: 7px;
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 700;
         color: var(--ink);
       }
@@ -116,7 +132,7 @@
         place-items: center;
       }
       .host-tag {
-        max-width: 140px;
+        max-width: 150px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -127,44 +143,168 @@
         border-radius: 999px;
       }
 
-      /* 语言切换行 */
-      .lang-row {
-        display: grid;
-        grid-template-columns: 1fr auto 1fr;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      .lang-select {
+      /* 主按钮与导入按钮 */
+      .btn-primary {
         width: 100%;
-        height: 34px;
-        border-radius: 10px;
-        border: 1px solid var(--line);
-        background: var(--subtle);
-        color: var(--ink);
+        height: 40px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--green-deep);
+        color: #fff;
         font: inherit;
+        font-size: 14px;
         font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s, transform 0.1s;
+      }
+      .btn-primary:hover { opacity: 0.92; }
+      .btn-primary:active { transform: translateY(1px); }
+      .btn-primary:disabled { opacity: 0.45; cursor: default; }
+
+      .btn-import {
+        width: 100%;
+        height: 36px;
+        margin-top: 8px;
+        border-radius: 999px;
+        border: 1px solid var(--green-border);
+        background: var(--green-soft);
+        color: var(--green-deep);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        text-decoration: none;
+      }
+      .btn-import:hover { background: #e1f6d0; }
+      .btn-import:disabled { opacity: 0.45; cursor: default; }
+
+      .after-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .after-row .btn-import { margin-top: 0; flex: 1; }
+      .btn-ghost {
+        height: 32px;
         padding: 0 10px;
-        text-align: center;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink-2);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
         cursor: pointer;
       }
-      .lang-arrow { color: var(--ink-3); font-size: 13px; }
+      .btn-ghost:hover { border-color: var(--green); color: var(--ink); }
 
-      /* 配置行 */
+      .notice {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        font-size: 12px;
+        background: var(--subtle);
+        color: var(--ink-2);
+      }
+      .notice.ok { background: var(--green-soft); color: var(--green-deep); }
+      .notice.err { background: var(--red-soft); color: var(--red); }
+
+      /* 快捷胶囊入口 */
+      .quick-pills {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .qpill {
+        height: 34px;
+        border-radius: 12px;
+        border: 1px solid rgba(205, 235, 182, 0.85);
+        background: rgba(255, 255, 255, 0.88);
+        color: var(--ink);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transition: all 0.15s;
+      }
+      .qpill:hover { background: #fff; border-color: var(--green); }
+      .qbadge {
+        font-size: 11px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--green-deep);
+        border: 1px solid var(--green-border);
+      }
+
+      /* 本页新收词汇列表 */
+      .word-list-card {
+        background: var(--surface);
+        border-radius: 16px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        max-height: 180px;
+        overflow-y: auto;
+      }
+      .word-item {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 9px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .word-item:hover { background: var(--subtle); }
+      .word-main { font-weight: 600; color: var(--ink); }
+      .word-gloss { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+      .word-cnt {
+        flex-shrink: 0;
+        font-size: 11px;
+        color: var(--green-deep);
+        background: var(--green-soft);
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+
+      /* 设置视图（收纳所有低频翻译与账号设置） */
+      .sec-label {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--ink-3);
+        letter-spacing: 0.03em;
+        margin: 4px 0 6px;
+      }
       .opt-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 7px 0;
+        padding: 8px 0;
         font-size: 13px;
         color: var(--ink-2);
+        border-bottom: 1px solid #f2f6f0;
       }
+      .opt-row:last-child { border-bottom: 0; }
       .opt-select {
         border: 0;
         background: transparent;
         color: var(--ink);
         font: inherit;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
         text-align: right;
       }
@@ -193,164 +333,14 @@
         transition: transform 0.15s;
       }
       .switch.on::after { transform: translateX(16px); }
-
-      /* 主按钮与导入按钮 */
-      .btn-primary {
-        width: 100%;
-        height: 40px;
-        margin-top: 10px;
-        border: 0;
-        border-radius: 999px;
-        background: var(--green-deep);
-        color: #fff;
-        font: inherit;
-        font-size: 14px;
-        font-weight: 700;
-        cursor: pointer;
-        transition: opacity 0.15s, transform 0.1s;
-      }
-      .btn-primary:hover { opacity: 0.92; }
-      .btn-primary:active { transform: translateY(1px); }
-      .btn-primary:disabled { opacity: 0.45; cursor: default; }
-
-      .btn-import {
-        width: 100%;
-        height: 36px;
-        margin-top: 8px;
-        border-radius: 999px;
-        border: 1px solid var(--green-border);
-        background: var(--green-soft);
-        color: var(--green-deep);
-        font: inherit;
-        font-size: 13px;
-        font-weight: 700;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        text-decoration: none;
-      }
-      .btn-import:hover { background: #e1f6d0; }
-      .btn-import:disabled { opacity: 0.45; cursor: default; }
-
-      .after-row {
-        display: flex;
-        gap: 8px;
-        margin-top: 8px;
-      }
-      .after-row .btn-import { margin-top: 0; flex: 1; }
-      .btn-ghost {
-        height: 36px;
-        padding: 0 12px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        background: #fff;
-        color: var(--ink-2);
-        font: inherit;
-        font-weight: 600;
-        cursor: pointer;
-      }
-
-      .notice {
-        margin-top: 8px;
-        padding: 8px 10px;
-        border-radius: 10px;
-        font-size: 12px;
-        background: var(--subtle);
-        color: var(--ink-2);
-      }
-      .notice.ok { background: var(--green-soft); color: var(--green-deep); }
-      .notice.err { background: var(--red-soft); color: var(--red); }
-
-      /* 中部 2 枚轻胶囊入口 */
-      .quick-pills {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 8px;
-      }
-      .qpill {
-        height: 34px;
-        border-radius: 12px;
-        border: 1px solid rgba(205, 235, 182, 0.85);
-        background: rgba(255, 255, 255, 0.88);
-        color: var(--ink);
-        font: inherit;
-        font-size: 12px;
-        font-weight: 700;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        transition: all 0.15s;
-      }
-      .qpill:hover { background: #fff; border-color: var(--green); }
-      .qpill.active {
-        background: var(--green-soft);
-        border-color: var(--green);
-        color: var(--green-deep);
-      }
-      .qbadge {
-        font-size: 11px;
-        padding: 0 5px;
-        border-radius: 999px;
-        background: #fff;
-        color: var(--green-deep);
-        border: 1px solid var(--green-border);
-      }
-
-      /* 本页词汇展开列表 */
-      .word-list-card {
-        background: var(--surface);
-        border-radius: 16px;
-        padding: 12px;
-        border: 1px solid var(--line);
-        max-height: 220px;
-        overflow-y: auto;
-      }
-      .word-item {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 8px;
-        width: 100%;
-        padding: 8px 10px;
-        border: 0;
-        border-radius: 10px;
-        background: transparent;
-        text-align: left;
-        cursor: pointer;
-        font: inherit;
-      }
-      .word-item:hover { background: var(--subtle); }
-      .word-main { font-weight: 700; color: var(--ink); }
-      .word-gloss { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
-      .word-cnt {
-        flex-shrink: 0;
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--green-deep);
-        background: var(--green-soft);
-        padding: 2px 7px;
-        border-radius: 999px;
-      }
-      .empty-tip {
-        text-align: center;
-        font-size: 12px;
-        color: var(--ink-3);
-        padding: 14px 6px;
-      }
-
-      /* 设置抽屉卡片 */
-      .settings-card label {
+      .settings-field label {
         display: block;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--ink-2);
-        margin: 8px 0 4px;
+        margin: 10px 0 4px;
       }
-      .settings-card input {
+      .settings-field input {
         width: 100%;
         height: 34px;
         border-radius: 10px;
@@ -359,10 +349,75 @@
         font: inherit;
         color: var(--ink);
       }
-      .settings-card input:focus { outline: none; border-color: var(--green); }
+      .settings-field input:focus { outline: none; border-color: var(--green); }
 
-      /* 底部常驻 AI 网页问答框 */
+      /* 全屏沉浸对话区（对标混元图 2：对话占满整个侧边栏） */
+      .chat-stream {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 2px 2px 6px;
+      }
+      .chat-empty {
+        margin: auto;
+        text-align: center;
+        color: var(--ink-3);
+        font-size: 12.5px;
+        padding: 24px 12px;
+        line-height: 1.7;
+      }
+      .msg-user {
+        align-self: flex-end;
+        max-width: 88%;
+        background: var(--green-soft);
+        border: 1px solid var(--green-border);
+        border-radius: 14px 14px 4px 14px;
+        padding: 9px 12px;
+        color: var(--ink);
+        font-size: 13px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .msg-user-ctx {
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--ink-3);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .msg-ai {
+        align-self: stretch;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 12px 14px;
+        color: var(--ink);
+        font-size: 13.5px;
+        line-height: 1.7;
+        box-shadow: 0 2px 12px rgba(40, 96, 12, 0.04);
+        word-break: break-word;
+      }
+      .msg-ai p { margin: 0 0 8px; }
+      .msg-ai p:last-child { margin-bottom: 0; }
+      .msg-ai ul { margin: 4px 0 8px; padding-left: 18px; }
+      .msg-ai li { margin: 3px 0; }
+      .msg-ai code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+        background: #f1f7ed;
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      .msg-ai strong { font-weight: 600; color: #1b241b; }
+
+      /* 底部常驻输入框（首页与对话页共用） */
       .chat-box {
+        flex-shrink: 0;
         background: var(--surface);
         border-radius: 18px;
         padding: 10px 12px;
@@ -374,7 +429,7 @@
         align-items: center;
         justify-content: space-between;
         font-size: 11px;
-        font-weight: 700;
+        font-weight: 600;
         color: var(--green-deep);
         margin-bottom: 6px;
       }
@@ -386,101 +441,30 @@
         padding: 2px 8px;
         border-radius: 999px;
       }
-      .chat-input-wrap {
-        display: flex;
-        align-items: flex-end;
-        gap: 8px;
-      }
-      .chat-input {
-        flex: 1;
-        border: 0;
-        resize: none;
-        font: inherit;
-        font-size: 13px;
-        color: var(--ink);
-        background: transparent;
-        min-height: 36px;
-        max-height: 84px;
-        padding: 4px 0;
-      }
-      .chat-input:focus { outline: none; }
-      .send-btn {
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        border: 0;
-        background: var(--green);
-        color: #fff;
-        font-weight: 800;
-        cursor: pointer;
-        flex-shrink: 0;
-        display: grid;
-        place-items: center;
-      }
-      .send-btn:hover { background: var(--green-edge); }
-      .chat-hint {
-        margin-top: 6px;
-        font-size: 11px;
-        color: var(--ink-3);
-      }
-      .chat-quick {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 6px;
-      }
-      .chat-chip {
-        border: 1px solid var(--green-border);
-        background: var(--green-soft);
-        color: var(--green-deep);
-        border-radius: 999px;
-        padding: 3px 9px;
-        font: inherit;
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .chat-chip:hover { background: #e1f6d0; }
-      .chat-log {
-        max-height: 200px;
-        overflow-y: auto;
-        margin-bottom: 8px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .chat-msg {
-        padding: 7px 10px;
-        border-radius: 12px;
-        font-size: 12px;
-        line-height: 1.55;
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-      .chat-msg.user {
-        align-self: flex-end;
-        max-width: 88%;
-        background: var(--green-soft);
-        color: var(--green-deep);
-        font-weight: 600;
-      }
-      .chat-msg.ai {
-        align-self: flex-start;
-        max-width: 100%;
+      .chat-switch-btn {
+        border: 1px solid var(--line);
         background: var(--subtle);
-        color: var(--ink);
+        color: var(--ink-2);
+        border-radius: 999px;
+        padding: 2px 9px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
       }
+      .chat-switch-btn:hover { border-color: var(--green); color: var(--green-deep); }
       .chat-clear {
         border: 0;
         background: transparent;
         color: var(--ink-3);
         font: inherit;
-        font-size: 11px;
+        font-size: 12px;
         cursor: pointer;
         padding: 0 4px;
       }
       .chat-clear:hover { color: var(--ink); }
-      /* VS Code 风格：左侧选中的词/句子引用预览卡片 */
+
+      /* VS Code 风格选中引用预览卡片 */
       .sel-quote {
         margin-bottom: 8px;
         padding: 7px 10px;
@@ -497,7 +481,7 @@
         font-size: 11px;
         font-weight: 600;
         color: var(--green-deep);
-        margin-bottom: 3px;
+        margin-bottom: 2px;
       }
       .sel-quote-body {
         font-size: 12px;
@@ -509,113 +493,191 @@
         overflow: hidden;
         word-break: break-word;
       }
+
+      .chat-quick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .chat-chip {
+        border: 1px solid var(--green-border);
+        background: var(--green-soft);
+        color: var(--green-deep);
+        border-radius: 999px;
+        padding: 3px 9px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .chat-chip:hover { background: #e1f6d0; }
+
+      .chat-input-wrap {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .chat-input {
+        flex: 1;
+        border: 0;
+        resize: none;
+        font: inherit;
+        font-size: 13px;
+        color: var(--ink);
+        background: transparent;
+        min-height: 36px;
+        max-height: 92px;
+        padding: 4px 0;
+      }
+      .chat-input:focus { outline: none; }
+      .send-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 0;
+        background: var(--green);
+        color: #fff;
+        font-weight: 700;
+        cursor: pointer;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+      }
+      .send-btn:hover { background: var(--green-edge); }
+      .send-btn:disabled { opacity: 0.45; cursor: default; }
+      .chat-hint {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
     </style>
   </head>
   <body>
-    <!-- 顶部栏 -->
-    <header class="topbar">
-      <button id="sync-pill" class="pill" title="点击立即重新同步词表">
-        <span id="status-dot" class="dot"></span>
-        <span id="status-text">连接中…</span>
-      </button>
-      <button id="settings-toggle" class="pill">设置</button>
-    </header>
-
-    <div class="main">
-      <!-- 设置面板（默认收起） -->
-      <section id="settings-panel" class="card settings-card" hidden>
-        <div class="card-head" style="margin-bottom: 6px;">
-          <div class="card-title">插件设置</div>
-          <button id="settings-close" class="btn-ghost" style="height:26px;font-size:12px;">收起</button>
-        </div>
-        <label for="server">ReadFlow 服务地址</label>
-        <input id="server" type="text" placeholder="http://127.0.0.1:3000" />
-        <label for="token">插件 Token（ReadFlow 设置 → 浏览器插件）</label>
-        <input id="token" type="password" placeholder="粘贴你的个人同步 Token" />
-        <button id="save-settings" class="btn-primary" style="height:36px;margin-top:12px;">保存并同步</button>
-        <div id="settings-msg" class="notice" hidden></div>
-      </section>
-
-      <!-- 主控白卡：网页翻译 & 一键导入 -->
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title">
-            <span class="logo-badge">R</span>
-            <span>网页阅读</span>
-          </div>
-          <span id="page-host" class="host-tag">当前页面</span>
-        </div>
-
-        <div class="lang-row">
-          <select id="lang" class="lang-select" title="源语言">
-            <option value="en">自动识别 (英)</option>
-            <option value="ja">日语</option>
-            <option value="fr">法语</option>
-            <option value="de">德语</option>
-            <option value="es">西班牙语</option>
-          </select>
-          <span class="lang-arrow">→</span>
-          <select id="target-lang" class="lang-select" disabled>
-            <option value="zh">简体中文</option>
-          </select>
-        </div>
-
-        <div class="opt-row">
-          <span>翻译风格</span>
-          <select id="translate-style" class="opt-select">
-            <option value="default">默认 ▾</option>
-            <option value="tech">技术文档 ▾</option>
-            <option value="casual">日常口语 ▾</option>
-          </select>
-        </div>
-
-        <div class="opt-row">
-          <span>双语对照</span>
-          <button id="bilingual-switch" class="switch on" type="button" aria-label="双语对照"></button>
-        </div>
-
-        <div class="opt-row">
-          <span>译文样式</span>
-          <select id="translate-display" class="opt-select">
-            <option value="wavy">下划波浪线 ▾</option>
-            <option value="muted">弱化灰字 ▾</option>
-            <option value="hover">悬停显示 ▾</option>
-          </select>
-        </div>
-
-        <button id="translate-btn" class="btn-primary" type="button">翻译该网页</button>
-        <button id="import-btn" class="btn-import" type="button" disabled>导入到 ReadFlow 精读</button>
-
-        <div id="after-import" class="after-row" hidden>
-          <a id="open-read" class="btn-import" href="#" target="_blank">打开阅读 →</a>
-          <button id="force-import" class="btn-ghost" type="button" hidden>再导入一份</button>
-        </div>
-        <div id="action-msg" class="notice" hidden></div>
-      </section>
-
-      <!-- 中部 2 枚轻胶囊入口 -->
-      <nav class="quick-pills" aria-label="快捷切换">
-        <button id="tab-session" class="qpill active" type="button">
-          本页新收 <span id="session-count" class="qbadge">0</span>
+    <!-- ================= 视图 1：精简首页（只留最高频操作） ================= -->
+    <div id="view-home" class="view">
+      <header class="topbar">
+        <button id="sync-pill" class="pill" title="点击立即重新同步词表">
+          <span id="status-dot" class="dot"></span>
+          <span id="status-text">连接中…</span>
         </button>
-        <button id="open-notebook" class="qpill" type="button">我的档案 ↗</button>
-      </nav>
+        <button id="open-settings" class="pill">设置</button>
+      </header>
 
-      <!-- 本页新收词汇列表区（有收词时展示） -->
-      <section id="word-list-card" class="word-list-card" hidden>
-        <div id="word-list" class="empty-tip"></div>
-      </section>
+      <div class="scroll-area">
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="logo-badge">R</span>
+              <span>网页阅读</span>
+            </div>
+            <span id="page-host" class="host-tag">当前页面</span>
+          </div>
+
+          <button id="translate-btn" class="btn-primary" type="button">翻译该网页</button>
+          <button id="import-btn" class="btn-import" type="button" disabled>导入到 ReadFlow 精读</button>
+
+          <div id="after-import" class="after-row" hidden>
+            <a id="open-read" class="btn-import" href="#" target="_blank">打开阅读 →</a>
+            <button id="force-import" class="btn-ghost" type="button" hidden>再导入一份</button>
+          </div>
+          <div id="action-msg" class="notice" hidden></div>
+        </section>
+
+        <nav class="quick-pills" aria-label="快捷入口">
+          <button id="tab-session" class="qpill" type="button">
+            本页新收 <span id="session-count" class="qbadge">0</span>
+          </button>
+          <button id="open-notebook" class="qpill" type="button">我的档案 ↗</button>
+        </nav>
+
+        <section id="word-list-card" class="word-list-card" hidden>
+          <div id="word-list"></div>
+        </section>
+      </div>
     </div>
 
-    <!-- 底部常驻 AI 网页问答区（VS Code 风格选区引用 + 流式对话） -->
-    <section class="chat-box">
-      <div class="chat-top">
-        <span id="chat-ctx-tag" class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> <span id="chat-ctx-label">结合当前网页</span></span>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span id="page-title-mini" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
-          <button id="chat-clear" class="chat-clear" type="button" hidden>清空</button>
+    <!-- ================= 视图 2：全屏沉浸 AI 对话视图（占满整个侧边栏） ================= -->
+    <div id="view-chat" class="view" hidden>
+      <header class="topbar">
+        <button id="chat-back" class="pill pill-icon" title="返回首页" aria-label="返回首页">‹</button>
+        <span id="chat-page-title" style="flex:1;min-width:0;text-align:center;font-size:12px;font-weight:600;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">AI 老师对话</span>
+        <button id="chat-new" class="pill" type="button">+ 新对话</button>
+      </header>
+
+      <div id="chat-stream" class="chat-stream">
+        <div class="chat-empty">
+          在左侧文章中选中任意词、句子或段落，<br />
+          即可直接针对选中内容向 AI 老师提问。
         </div>
       </div>
+    </div>
+
+    <!-- ================= 视图 3：独立设置视图（收纳所有低频配置） ================= -->
+    <div id="view-settings" class="view" hidden>
+      <header class="topbar">
+        <button id="settings-back" class="pill pill-icon" title="返回" aria-label="返回">‹</button>
+        <span style="font-size:13px;font-weight:700;color:var(--ink);">设置</span>
+        <span style="width:30px;"></span>
+      </header>
+
+      <div class="scroll-area">
+        <section class="card">
+          <div class="sec-label">翻译偏好（实时生效）</div>
+          <div class="opt-row">
+            <span>源语言</span>
+            <select id="lang" class="opt-select">
+              <option value="en">自动识别 (英) ▾</option>
+              <option value="ja">日语 ▾</option>
+              <option value="fr">法语 ▾</option>
+              <option value="de">德语 ▾</option>
+              <option value="es">西班牙语 ▾</option>
+            </select>
+          </div>
+          <div class="opt-row">
+            <span>翻译风格</span>
+            <select id="translate-style" class="opt-select">
+              <option value="default">默认 ▾</option>
+              <option value="tech">技术文档 ▾</option>
+              <option value="casual">日常口语 ▾</option>
+            </select>
+          </div>
+          <div class="opt-row">
+            <span>双语对照</span>
+            <button id="bilingual-switch" class="switch on" type="button" aria-label="双语对照"></button>
+          </div>
+          <div class="opt-row">
+            <span>译文样式</span>
+            <select id="translate-display" class="opt-select">
+              <option value="wavy">下划波浪线 ▾</option>
+              <option value="muted">弱化灰字 ▾</option>
+              <option value="hover">悬停显示 ▾</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="card settings-field">
+          <div class="sec-label">账号与同步</div>
+          <label for="server">ReadFlow 服务地址</label>
+          <input id="server" type="text" placeholder="http://127.0.0.1:3000" />
+          <label for="token">插件 Token（ReadFlow 设置 → 浏览器插件）</label>
+          <input id="token" type="password" placeholder="粘贴你的个人同步 Token" />
+          <button id="save-settings" class="btn-primary" style="height:36px;margin-top:12px;">保存并同步</button>
+          <div id="settings-msg" class="notice" hidden></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ================= 底部常驻 AI 输入框（首页 & 全屏对话视图共用） ================= -->
+    <section id="chat-box" class="chat-box">
+      <div class="chat-top">
+        <span class="chat-tag">
+          <span class="dot" style="width:6px;height:6px;box-shadow:none;"></span>
+          <span id="chat-ctx-label">结合当前网页</span>
+        </span>
+        <button id="toggle-view-btn" class="chat-switch-btn" type="button">对话 ↗</button>
+      </div>
+
       <!-- VS Code 风格：左侧选中的词或句子预览卡片 -->
       <div id="sel-quote" class="sel-quote" hidden>
         <div class="sel-quote-head">
@@ -624,11 +686,12 @@
         </div>
         <div id="sel-quote-body" class="sel-quote-body"></div>
       </div>
-      <div id="chat-log" class="chat-log" hidden></div>
-      <div class="chat-quick">
-        <button class="chat-chip" type="button" data-q="用 3 句话总结这篇网页的核心要点">总结本页要点</button>
-        <button class="chat-chip" type="button" data-q="从这篇网页里挑出 3 个最值得学的地道英文表达并结合原句讲解">挑 3 个好表达</button>
+
+      <div id="chat-quick" class="chat-quick">
+        <button class="chat-chip" type="button" data-q="用 3 句话总结这篇网页的核心要点">总结要点</button>
+        <button class="chat-chip" type="button" data-q="挑出 3 个最值得学的地道英文表达并结合原句讲解">挑 3 个好表达</button>
       </div>
+
       <div class="chat-input-wrap">
         <textarea id="chat-input" class="chat-input" rows="1" placeholder="输入问题，结合当前网页向 AI 老师提问…"></textarea>
         <button id="chat-send" class="send-btn" type="button" title="发送">↑</button>
