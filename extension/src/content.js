@@ -105,68 +105,69 @@
 
     /* P65b：腾讯混元风行内浮卡（Popover），精确定位在选词正下方，不遮挡网页 */
     .rf-panel {
-      position: fixed; top: 80px; left: 80px; width: 380px; max-width: calc(100vw - 24px);
-      max-height: min(460px, calc(100vh - 32px));
+      position: fixed; top: 80px; left: 80px; width: 360px; max-width: calc(100vw - 24px);
+      max-height: min(440px, calc(100vh - 32px));
       display: none; flex-direction: column;
-      background: #fff; border: 1px solid #d2ecb8; border-radius: 16px;
-      box-shadow: 0 12px 36px rgba(32, 72, 12, 0.16);
+      background: #fff; border: 1px solid #e3f0d9; border-radius: 14px;
+      box-shadow: 0 10px 32px rgba(32, 72, 12, 0.13);
       color: #2b332b; z-index: 2147483647; overflow: hidden;
+      font-weight: 400;
     }
     .rf-panel.on { display: flex; }
     .rf-p-top {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 14px; background: linear-gradient(90deg, #ecfbe0 0%, #f5fcf0 100%);
-      border-bottom: 1px solid #e2f2d4; font-size: 12px; font-weight: 700; color: #245c00;
+      padding: 5px 12px; background: #f6fcf2;
+      border-bottom: 1px solid #eaf4e2; font-size: 12px; font-weight: 500; color: #3d6b1e;
     }
     .rf-p-top-brand { display: inline-flex; align-items: center; gap: 6px; }
     .rf-p-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-      padding: 12px 16px 8px; }
+      padding: 10px 14px 4px; }
     .rf-p-title { min-width: 0; }
-    .rf-word { font-size: 20px; font-weight: 800; line-height: 1.3; word-break: break-word;
+    .rf-word { font-size: 17px; font-weight: 600; line-height: 1.35; word-break: break-word; color: #222922;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .rf-p-sub { margin-top: 3px; display: flex; align-items: center; gap: 6px; }
-    .rf-ipa { border: 0; background: transparent; padding: 0; color: #6b6b6b; font-size: 12px;
-      font-weight: 600; cursor: pointer; font-family: -apple-system, "Segoe UI", sans-serif; }
-    .rf-speak { border: 0; background: #f2f8ee; border-radius: 50%; width: 22px; height: 22px;
-      cursor: pointer; font-size: 11px; line-height: 1; }
+    .rf-ipa { border: 0; background: transparent; padding: 0; color: #7a857a; font-size: 12px;
+      font-weight: 400; cursor: pointer; font-family: -apple-system, "Segoe UI", sans-serif; }
+    .rf-speak { border: 1px solid #e4ece1; background: #f8fbf6; color: #4d6b3c; border-radius: 50%;
+      width: 22px; height: 22px; padding: 0; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s; }
+    .rf-speak:hover { background: #eaf7e1; color: #2f6f00; border-color: #c8e6b0; }
     .rf-p-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-    .rf-cancel { border: 0; background: transparent; color: #5d6b5d; font-size: 11.5px; font-weight: 700;
-      padding: 3px 7px; border-radius: 8px; cursor: pointer; }
+    .rf-cancel { border: 0; background: transparent; color: #7a857a; font-size: 11.5px; font-weight: 400;
+      padding: 2px 6px; border-radius: 6px; cursor: pointer; }
     .rf-cancel:hover:not(:disabled) { background: #ffecec; color: #c62828; }
-    .rf-cancel:disabled { opacity: .5; cursor: default; }
-    .rf-p-x { border: 0; background: transparent; font-size: 18px; line-height: 1; color: #7c8a7c;
-      padding: 0 4px; cursor: pointer; }
-    .rf-p-body { flex: 1; overflow-y: auto; padding: 4px 16px 14px; }
-    .rf-dict { font-size: 13px; line-height: 1.65; color: #3c3c3c; }
-    .rf-trans { font-size: 14px; font-weight: 600; white-space: pre-wrap; margin-top: 6px; }
-    .rf-lemma { margin-top: 6px; font-size: 11.5px; color: #6b6b6b; font-weight: 700; }
+    .rf-cancel:disabled { opacity: .45; cursor: default; }
+    .rf-p-x { border: 0; background: transparent; font-size: 17px; line-height: 1; color: #8c9a8c;
+      padding: 0 3px; cursor: pointer; }
+    .rf-p-body { flex: 1; overflow-y: auto; padding: 4px 14px 12px; }
+    .rf-dict { font-size: 13px; line-height: 1.65; color: #3c3c3c; font-weight: 400; }
+    .rf-trans { font-size: 13.5px; font-weight: 400; white-space: pre-wrap; margin-top: 6px; color: #2f362f; }
+    .rf-lemma { margin-top: 6px; font-size: 11.5px; color: #7a857a; font-weight: 400; }
     .rf-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px;
-      background: #eefae4; color: #245c00; font-size: 11px; font-weight: 700; margin-right: 4px; }
-    .rf-en { margin-top: 6px; font-size: 12px; color: #6b6b6b; }
-    .rf-en summary { cursor: pointer; font-weight: 700; }
-    .rf-collins { margin-top: 6px; color: #e08600; font-size: 11.5px; font-weight: 700; }
-    .rf-muted { color: #8a8a8a; }
-    .rf-error { margin-top: 6px; color: #c62828; font-size: 12.5px; font-weight: 700; }
-    /* 下半区：浅绿高亮语境卡片（对标混元卡片下半区） */
+      background: #f2faec; color: #3d6b1e; font-size: 11px; font-weight: 400; margin-right: 4px; }
+    .rf-collins { margin-top: 6px; color: #d48806; font-size: 11.5px; font-weight: 400; }
+    .rf-muted { color: #8a8a8a; font-weight: 400; }
+    .rf-error { margin-top: 6px; color: #c62828; font-size: 12.5px; font-weight: 400; }
+    /* 下半区：极浅绿高亮语境卡片 */
     .rf-thread { margin-top: 10px; display: flex; flex-direction: column; gap: 8px;
-      padding: 10px 12px; border-radius: 12px; background: #f4fbf0; border: 1px solid #d9f0c7; }
-    .rf-turn { border-top: 1px solid #e3f2d6; padding-top: 8px; }
+      padding: 9px 11px; border-radius: 10px; background: #f7fcf4; border: 1px solid #e4f3d8; }
+    .rf-turn { border-top: 1px solid #eaf4e2; padding-top: 8px; }
     .rf-turn:first-child { border-top: 0; padding-top: 0; }
-    .rf-turn-ask { font-size: 11.5px; font-weight: 700; color: #467a1e; margin-bottom: 4px; }
-    .rf-turn-text { font-size: 13px; line-height: 1.65; color: #263026; }
+    .rf-turn-ask { font-size: 11.5px; font-weight: 400; color: #527a34; margin-bottom: 4px; }
+    .rf-turn-text { font-size: 13px; line-height: 1.65; color: #2b332b; font-weight: 400; }
     .rf-turn-text p { margin: 0 0 5px; }
     .rf-turn-text ul { margin: 4px 0 6px; padding-left: 18px; }
     .rf-turn-text li { margin: 2px 0; }
-    .rf-turn-text code { background: #e8f5df; border-radius: 4px; padding: 0 4px; }
+    .rf-turn-text code { background: #eef7e7; border-radius: 4px; padding: 0 4px; }
     .rf-p-foot {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 14px; border-top: 1px solid #eef4ea; background: #fafdf8;
+      padding: 6px 12px; border-top: 1px solid #edf5e8; background: #fafdf8;
     }
     .rf-side-ask-btn {
-      border: 1px solid #cdebb6; background: #eefae4; color: #245c00;
-      border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid #d9eec9; background: #f2faec; color: #356614;
+      border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 400; cursor: pointer;
     }
-    .rf-side-ask-btn:hover { background: #dff5cc; }
+    .rf-side-ask-btn:hover { background: #e5f5d9; }
     .rf-feedback-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 12px; color: #6b6b6b; }
     .rf-fb-dot { color: #afafaf; }
     .rf-feedback-btn { border: 0; background: transparent; padding: 0; color: #6b6b6b; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -374,33 +375,7 @@
   }
 
   function applyHighlights() {
-    if (!entries.length) return;
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (!node.nodeValue || node.nodeValue.trim().length < 2) return NodeFilter.FILTER_REJECT;
-        return blocked(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-      },
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-
-    for (const node of nodes) {
-      if (!node.parentNode) continue;
-      const text = node.nodeValue;
-      const matches = RF.findMatches(text, entries).filter(
-        (m) => !dismissedWordIds.has(String(m.entry.id)),
-      );
-      if (!matches.length) continue;
-      const frag = document.createDocumentFragment();
-      let pos = 0;
-      for (const m of matches) {
-        if (m.start > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.start)));
-        frag.appendChild(makeMark(m));
-        pos = m.end;
-      }
-      if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
-      node.parentNode.replaceChild(frag, node);
-    }
+    // 方案 B：外部网页不再全页画绿色下划线，保持网页干净；只保留划词浮卡、双语对照、导入与侧边栏 AI 对话
     notifyPageSummary();
   }
 
@@ -850,12 +825,6 @@
     }
     const tr = RF.cleanTranslation(e.translation);
     if (tr) parts.push(`<div class="rf-trans">${esc(tr)}</div>`);
-    const def = RF.cleanTranslation(e.definition);
-    if (def) {
-      parts.push(
-        `<details class="rf-en"><summary>英文释义</summary><div>${esc(def)}</div></details>`,
-      );
-    }
     const stars = Math.max(0, Math.min(5, Number(e.collins) || 0));
     if (stars > 0) {
       parts.push(`<div class="rf-collins">柯林斯 ${"★".repeat(stars)}${"☆".repeat(5 - stars)}</div>`);
@@ -1076,7 +1045,7 @@
     }
     panel.innerHTML = `
       <div class="rf-p-top">
-        <span class="rf-p-top-brand"><span class="rf-logo" style="width:18px;height:18px;font-size:11px;border-radius:5px;">R</span> ReadFlow 语境翻译</span>
+        <span class="rf-p-top-brand"><span class="rf-logo" style="width:16px;height:16px;font-size:10px;border-radius:4px;">R</span> ReadFlow</span>
         <div class="rf-p-actions">
           <button class="rf-cancel" data-act="cancel" ${s.contextId ? "" : "disabled"}
             title="${s.contextId ? "删除这条记录：网页高亮与词库记录一起移除" : "正在保存…"}">取消记录</button>
@@ -1094,7 +1063,7 @@
                   )}/</button>`
                 : ""
             }
-            <button class="rf-speak" data-act="speak" title="发音" aria-label="发音">🔊</button>
+            <button class="rf-speak" data-act="speak" title="发音" aria-label="发音"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
           </div>
         </div>
       </div>
@@ -1541,6 +1510,9 @@
   }
 
   function onOwnSite() {
+    // 优先认官方 DOM 标记（无论 localhost / 127.0.0.1 / IP / 云端域名，100% 识别 ReadFlow 站内并彻底休眠）
+    if (document.documentElement?.hasAttribute?.("data-readflow-app")) return true;
+    if (document.querySelector(".reading-body, .rf-nav-tabs, .duo-bottom-nav")) return true;
     try {
       return new URL(config.serverUrl).origin === location.origin;
     } catch {
@@ -1573,7 +1545,9 @@
     // 页面加载时静默拉一次最新词表（不阻塞首屏高亮）
     if (config.token) void resync();
 
-    // 拖选/双击松手立刻触发划词查义（与是否开启「网页旧词高亮」解耦！）
+    // 拖选/双击松手：
+    // 1) 任意长度选区（≤1000字，词/短语/整句/整段）像 VS Code 选代码一样实时同步到右侧 Side Panel 作为引用预览卡；
+    // 2) 若是单词或短语（≤120字），同时弹出清爽的 ReadFlow 行内浮卡查义并记词。
     let lastMouseUpLookupAt = 0;
     document.addEventListener(
       "mouseup",
@@ -1584,30 +1558,25 @@
         if (e.target.closest?.("input, textarea, [contenteditable='true']")) return;
         const sel = window.getSelection();
         const selected = sel && !sel.isCollapsed ? sel.toString().trim() : "";
-        if (!RF.isLookupSelection(selected)) return;
+        if (!selected || !/\p{L}/u.test(selected)) return;
         const range = sel.getRangeAt(0);
-        lastMouseUpLookupAt = Date.now();
-        // 如果拖选/双击的正好是一个已标绿的单个旧词，走只读回看 openSaved，绝不重新记词/重调 AI 浪费 Token
-        const startEl =
-          range.startContainer.nodeType === Node.ELEMENT_NODE
-            ? range.startContainer
-            : range.startContainer.parentElement;
-        const endEl =
-          range.endContainer.nodeType === Node.ELEMENT_NODE
-            ? range.endContainer
-            : range.endContainer.parentElement;
-        const markStart = startEl?.closest?.(".rf-hl");
-        const markEnd = endEl?.closest?.(".rf-hl");
-        if (
-          markStart &&
-          markStart === markEnd &&
-          selected.toLowerCase() === String(markStart.dataset.rfText || "").trim().toLowerCase()
-        ) {
-          lastAnchorRect = markStart.getBoundingClientRect();
-          sel.removeAllRanges?.();
-          void openSaved(markStart.dataset.rfId, markStart.dataset.rfText);
-          return;
+        // 提取所在段落/句子作为辅助上下文
+        let ctxSentence = "";
+        try {
+          const blk = blockOf(range.startContainer);
+          const raw = blockRawText(blk);
+          const norm = RF.normalizeBlockText(raw);
+          if (norm && norm.length <= 1200) ctxSentence = norm;
+        } catch {
+          /* 忽略 */
         }
+        // 像 VS Code 一样，把选中的词/句子/段落实时推给右侧 Side Panel 展示引用预览卡片
+        broadcastSelection(selected.slice(0, 1000), ctxSentence);
+
+        // 长句/整段（>120字）：只挂进右侧 Side Panel 供提问，不弹出挡视线的小词典浮卡
+        if (!RF.isLookupSelection(selected)) return;
+
+        lastMouseUpLookupAt = Date.now();
         void lookupSelection({
           word: selected,
           range,

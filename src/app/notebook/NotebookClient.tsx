@@ -63,7 +63,7 @@ export default function NotebookClient() {
     setError("");
     try {
       const res = await fetch("/api/learner/notebook", { cache: "no-store" });
-      if (!res.ok) throw new Error("加载档案本失败");
+      if (!res.ok) throw new Error("加载我的档案失败");
       setData(await res.json());
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载失败");
@@ -133,7 +133,7 @@ export default function NotebookClient() {
   if (loading && !data) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-8">
-        <p className="text-sm font-bold text-ink-faint">正在翻开老师档案本…</p>
+        <p className="text-sm font-bold text-ink-faint">正在打开我的档案…</p>
       </main>
     );
   }
@@ -142,7 +142,7 @@ export default function NotebookClient() {
     return (
       <main className="mx-auto max-w-4xl px-4 py-8">
         <div className="duo-card p-6">
-          <p className="text-sm font-bold text-danger">{error || "无法读取档案本"}</p>
+          <p className="text-sm font-bold text-danger">{error || "无法读取我的档案"}</p>
           <button type="button" className="duo-btn duo-btn-secondary mt-4" onClick={() => void load()}>
             重试
           </button>
@@ -162,7 +162,7 @@ export default function NotebookClient() {
       {/* 顶部标题与手动整理入口 */}
       <section className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">一对一老师档案本</h1>
+          <h1 className="text-2xl font-extrabold text-ink">我的档案</h1>
           <p className="mt-1 text-sm text-ink-soft">
             老师记录的薄弱病灶、讲解偏好与成长里程碑；你可以置顶、微调锁定或划掉任意一条。
           </p>

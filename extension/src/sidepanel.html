@@ -263,11 +263,11 @@
       .notice.ok { background: var(--green-soft); color: var(--green-deep); }
       .notice.err { background: var(--red-soft); color: var(--red); }
 
-      /* 中部 3 枚轻胶囊入口 */
+      /* 中部 2 枚轻胶囊入口 */
       .quick-pills {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
       }
       .qpill {
         height: 34px;
@@ -480,6 +480,35 @@
         padding: 0 4px;
       }
       .chat-clear:hover { color: var(--ink); }
+      /* VS Code 风格：左侧选中的词/句子引用预览卡片 */
+      .sel-quote {
+        margin-bottom: 8px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: #f5fcf0;
+        border: 1px solid #d5ecc3;
+        border-left: 3px solid var(--green);
+      }
+      .sel-quote-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--green-deep);
+        margin-bottom: 3px;
+      }
+      .sel-quote-body {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--ink-2);
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+      }
     </style>
   </head>
   <body>
@@ -554,11 +583,6 @@
           </select>
         </div>
 
-        <div class="opt-row">
-          <span>网页旧词高亮</span>
-          <button id="enabled-switch" class="switch on" type="button" aria-label="启用网页高亮"></button>
-        </div>
-
         <button id="translate-btn" class="btn-primary" type="button">翻译该网页</button>
         <button id="import-btn" class="btn-import" type="button" disabled>导入到 ReadFlow 精读</button>
 
@@ -569,31 +593,36 @@
         <div id="action-msg" class="notice" hidden></div>
       </section>
 
-      <!-- 中部 3 枚轻胶囊入口 -->
+      <!-- 中部 2 枚轻胶囊入口 -->
       <nav class="quick-pills" aria-label="快捷切换">
-        <button id="tab-matched" class="qpill active" type="button">
-          本页旧词 <span id="matched-count" class="qbadge">0</span>
-        </button>
-        <button id="tab-session" class="qpill" type="button">
+        <button id="tab-session" class="qpill active" type="button">
           本页新收 <span id="session-count" class="qbadge">0</span>
         </button>
-        <button id="open-notebook" class="qpill" type="button">档案本 ↗</button>
+        <button id="open-notebook" class="qpill" type="button">我的档案 ↗</button>
       </nav>
 
-      <!-- 本页词汇列表区 -->
-      <section id="word-list-card" class="word-list-card">
-        <div id="word-list" class="empty-tip">打开任意英文网页即可查看本页命中的旧词</div>
+      <!-- 本页新收词汇列表区（有收词时展示） -->
+      <section id="word-list-card" class="word-list-card" hidden>
+        <div id="word-list" class="empty-tip"></div>
       </section>
     </div>
 
-    <!-- 底部常驻 AI 网页问答区（P66 流式对话，自动带入老师档案本） -->
+    <!-- 底部常驻 AI 网页问答区（VS Code 风格选区引用 + 流式对话） -->
     <section class="chat-box">
       <div class="chat-top">
-        <span id="chat-ctx-tag" class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> <span id="chat-ctx-label">结合当前网页</span><button id="chat-ctx-clear" class="chat-clear" type="button" title="切回整页提问" hidden>×</button></span>
+        <span id="chat-ctx-tag" class="chat-tag"><span class="dot" style="width:6px;height:6px;box-shadow:none;"></span> <span id="chat-ctx-label">结合当前网页</span></span>
         <div style="display:flex;align-items:center;gap:6px;">
           <span id="page-title-mini" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-weight:500;">—</span>
           <button id="chat-clear" class="chat-clear" type="button" hidden>清空</button>
         </div>
+      </div>
+      <!-- VS Code 风格：左侧选中的词或句子预览卡片 -->
+      <div id="sel-quote" class="sel-quote" hidden>
+        <div class="sel-quote-head">
+          <span>已选中内容（将针对这段提问）</span>
+          <button id="chat-ctx-clear" class="chat-clear" type="button" title="取消引用">×</button>
+        </div>
+        <div id="sel-quote-body" class="sel-quote-body"></div>
       </div>
       <div id="chat-log" class="chat-log" hidden></div>
       <div class="chat-quick">

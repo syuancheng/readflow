@@ -187,7 +187,7 @@ export default function ReadingChrome(props: Props) {
               <span className="font-extrabold text-brand-edge">课后简评</span>
               <div className="flex items-center gap-3 text-xs">
                 <Link href="/notebook" className="font-bold text-brand-edge hover:underline">
-                  查看档案本 →
+                  查看我的档案 →
                 </Link>
                 <button
                   type="button"

@@ -12,8 +12,8 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/", label: "我的文本", match: (p: string) => p === "/" },
   { href: "/words", label: "我的词库", match: (p: string) => p.startsWith("/words") },
-  { href: "/stats", label: "战绩", match: (p: string) => p.startsWith("/stats") },
-  { href: "/notebook", label: "档案本", match: (p: string) => p.startsWith("/notebook") },
+  { href: "/stats", label: "我的战绩", match: (p: string) => p.startsWith("/stats") },
+  { href: "/notebook", label: "我的档案", match: (p: string) => p.startsWith("/notebook") },
 ];
 
 export default function NavTabs() {

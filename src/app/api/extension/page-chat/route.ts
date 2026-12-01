@@ -56,8 +56,8 @@ export async function POST(req: Request) {
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "当前网页";
   const url = typeof body.url === "string" ? body.url.trim().slice(0, 500) : "";
   const pageText = typeof body.pageText === "string" ? body.pageText.trim().slice(0, 8000) : "";
-  const selectedWord = typeof body.selectedWord === "string" ? body.selectedWord.trim().slice(0, 160) : "";
-  const selectedSentence = typeof body.selectedSentence === "string" ? body.selectedSentence.trim().slice(0, 600) : "";
+  const selectedWord = typeof body.selectedWord === "string" ? body.selectedWord.trim().slice(0, 1000) : "";
+  const selectedSentence = typeof body.selectedSentence === "string" ? body.selectedSentence.trim().slice(0, 1000) : "";
 
   const ai = aiContextFor(auth.user);
   const provider = resolveProvider(ai.settings, ai.env);

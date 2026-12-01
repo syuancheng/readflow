@@ -9,7 +9,7 @@ const ITEMS = [
   { href: "/", label: "阅读", icon: "book" as const },
   { href: "/words", label: "词库", icon: "bookmark" as const },
   { href: "/stats", label: "战绩", icon: "chart" as const },
-  { href: "/notebook", label: "档案本", icon: "pencil" as const },
+  { href: "/notebook", label: "档案", icon: "pencil" as const },
 ];
 
 export default function BottomNav() {

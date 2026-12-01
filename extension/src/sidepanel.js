@@ -12,15 +12,18 @@ let selectedCtx = null; // { word, sentence, url, title }
 
 function renderSelectedCtx() {
   const label = $("chat-ctx-label");
-  const clr = $("chat-ctx-clear");
+  const box = $("sel-quote");
+  const body = $("sel-quote-body");
   if (selectedCtx?.word) {
-    const short = selectedCtx.word.length > 22 ? `${selectedCtx.word.slice(0, 22)}…` : selectedCtx.word;
-    label.textContent = `针对「${short}」提问`;
-    clr.hidden = false;
-    $("chat-input").placeholder = `针对「${short}」向 AI 老师提问…`;
+    label.textContent = "针对选中内容";
+    box.hidden = false;
+    body.textContent = selectedCtx.word;
+    body.title = selectedCtx.word;
+    $("chat-input").placeholder = "就上面选中的这段内容向 AI 老师提问…";
   } else {
     label.textContent = "结合当前网页";
-    clr.hidden = true;
+    box.hidden = true;
+    body.textContent = "";
     $("chat-input").placeholder = "输入问题，结合当前网页向 AI 老师提问…";
   }
 }
@@ -55,7 +58,6 @@ function renderState(state) {
   $("translate-style").value = c.translateStyle || "default";
   $("translate-display").value = c.translateDisplay || "wavy";
   $("bilingual-switch").classList.toggle("on", c.bilingual !== false);
-  $("enabled-switch").classList.toggle("on", Boolean(c.enabled));
 
   const dot = $("status-dot");
   const txt = $("status-text");
@@ -73,37 +75,20 @@ function renderState(state) {
 }
 
 function renderWordList() {
+  const card = $("word-list-card");
   const listEl = $("word-list");
-  const matched = currentSummary?.matchedWords || [];
   const session = currentSummary?.sessionWords || [];
-  $("matched-count").textContent = String(matched.length);
   $("session-count").textContent = String(session.length);
-  $("tab-matched").classList.toggle("active", activeWordTab === "matched");
-  $("tab-session").classList.toggle("active", activeWordTab === "session");
 
-  if (!currentSummary?.importable) {
-    listEl.className = "empty-tip";
-    listEl.textContent = currentSummary?.reason || "打开任意英文网页即可查看本页词汇";
-    return;
-  }
-  if (currentSummary.onOwnSite) {
-    listEl.className = "empty-tip";
-    listEl.textContent = "当前在 ReadFlow 站内，无需插件高亮";
+  if (!session.length) {
+    card.hidden = true;
+    listEl.innerHTML = "";
     return;
   }
 
-  const items = activeWordTab === "matched" ? matched : session;
-  if (!items.length) {
-    listEl.className = "empty-tip";
-    listEl.textContent =
-      activeWordTab === "matched"
-        ? "本页暂未命中已存旧词（点击网页单词即可查词并收进词库）"
-        : "本页还没有新收的词，在左侧网页点任意单词试试";
-    return;
-  }
-
+  card.hidden = false;
   listEl.className = "";
-  listEl.innerHTML = items
+  listEl.innerHTML = session
     .map(
       (w) => `
       <button class="word-item" type="button" data-id="${esc(w.id)}" data-text="${esc(w.text)}">
@@ -111,7 +96,7 @@ function renderWordList() {
           <div class="word-main">${esc(w.text)}</div>
           ${w.gloss ? `<div class="word-gloss">${esc(w.gloss)}</div>` : ""}
         </div>
-        ${w.count ? `<span class="word-cnt">×${w.count}</span>` : `<span class="word-cnt">新收</span>`}
+        <span class="word-cnt">新收</span>
       </button>`,
     )
     .join("");
@@ -233,10 +218,6 @@ $("bilingual-switch").addEventListener("click", (e) => {
   const next = !e.currentTarget.classList.contains("on");
   void updateConfigPatch({ bilingual: next });
 });
-$("enabled-switch").addEventListener("click", (e) => {
-  const next = !e.currentTarget.classList.contains("on");
-  void updateConfigPatch({ enabled: next });
-});
 
 $("translate-btn").addEventListener("click", async () => {
   const want = !currentSummary?.translating;
@@ -297,13 +278,13 @@ async function runImport(force = false) {
 $("import-btn").addEventListener("click", () => void runImport(false));
 $("force-import").addEventListener("click", () => void runImport(true));
 
-$("tab-matched").addEventListener("click", () => {
-  activeWordTab = "matched";
-  renderWordList();
-});
 $("tab-session").addEventListener("click", () => {
-  activeWordTab = "session";
-  renderWordList();
+  const card = $("word-list-card");
+  if ((currentSummary?.sessionWords || []).length > 0) {
+    card.hidden = !card.hidden;
+  } else {
+    showMsg("action-msg", "在左侧网页按住选中任意英文词或短语即可查义并收词");
+  }
 });
 $("open-notebook").addEventListener("click", async () => {
   const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
