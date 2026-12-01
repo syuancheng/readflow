@@ -313,6 +313,9 @@ async function getTabSummary({ tabId } = {}) {
   };
 }
 
+/** P66：实时追踪 Chrome Side Panel 是否处于打开状态（靠侧边栏的长连接计数） */
+let sidePanelPortCount = 0;
+
 chrome.runtime.onInstalled.addListener(async () => {
   enableSidePanelOnAction();
   await setConfig({});
@@ -380,6 +383,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         return { ok: false, error: "当前浏览器不支持 Side Panel" };
       }
+      case "rf:isSidePanelOpen":
+        return { open: sidePanelPortCount > 0 };
       case "rf:translate":
         return apiRequest({ path: "/api/extension/translate", method: "POST", body: msg.body || {} }, 2);
       case "rf:observeTranslate":
@@ -417,6 +422,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
  * 避免用户切到别的词后旧请求还在烧 token。
  */
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === "rf:sidepanelPresence") {
+    sidePanelPortCount++;
+    port.onDisconnect.addListener(() => {
+      sidePanelPortCount = Math.max(0, sidePanelPortCount - 1);
+    });
+    return;
+  }
   if (port.name !== "rf:explainStream" && port.name !== "rf:pageChatStream") return;
   const endpoint = port.name === "rf:pageChatStream" ? "/api/extension/page-chat" : "/api/extension/explain";
   let controller = null;

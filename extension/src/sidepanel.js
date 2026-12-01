@@ -2,14 +2,25 @@
 
 const $ = (id) => document.getElementById(id);
 
+/** 与 background 保持长连接：用来实时告知 content script 侧边栏当前处于打开状态 */
+const presencePort = chrome.runtime.connect({ name: "rf:sidepanelPresence" });
+void presencePort;
+
+const STREAM_RESET = "\u0000RF_RESET\u0000";
+const QUICK_GLOSS_PROMPT =
+  "只用一句话给出选中词/短语在这句话里的准确中文语境释义（格式：「语境释义：…」），严禁展开语法分析、句子成分、例句或任何多余解释。";
+const SPEAKER_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>`;
+
 let currentState = null;
 let currentSummary = null;
 let currentView = "home"; // "home" | "chat" | "settings"
 let prevViewBeforeSettings = "home";
 
-let chatHistory = []; // [{ role: 'user'|'assistant', content: string, ctxLabel?: string }]
+let chatHistory = []; // [{ role: 'user'|'assistant'|'lookup', ... }]
 let chatPort = null;
 let chatStreaming = false;
+let lookupPort = null;
+let lookupSeq = 0;
 let selectedCtx = null; // { word, sentence, url, title }
 
 function send(msg) {
@@ -31,6 +42,26 @@ function showMsg(id, text, kind = "") {
 
 function esc(s) {
   return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function cleanTranslation(s) {
+  return String(s || "").replace(/\\n/g, "\n").trim();
+}
+
+function normalizePhonetic(s) {
+  return String(s || "").replace(/^\/+|\/+$/g, "").trim();
+}
+
+function speakText(text) {
+  const t = String(text || "").trim();
+  if (!t) return;
+  try {
+    const u = new SpeechSynthesisUtterance(t.slice(0, 600));
+    u.lang = currentState?.config?.language || "en";
+    speechSynthesis.speak(u);
+  } catch {
+    /* 忽略 */
+  }
 }
 
 /** 轻量 Markdown 渲染：支持加粗、行内代码、无序列表与分段，让全屏对话清晰易读 */
@@ -172,15 +203,55 @@ function renderChat() {
   const stream = $("chat-stream");
   $("chat-quick").hidden = currentView === "chat" && chatHistory.length > 0;
   if (!chatHistory.length) {
-    stream.innerHTML = `<div class="chat-empty">在左侧文章中选中任意词、句子或段落，<br/>即可直接针对选中内容向 AI 老师提问。</div>`;
+    stream.innerHTML = `<div class="chat-empty">侧边栏开启时，左侧划词将直接显示在这里，不再弹出遮挡浮卡。<br/>选中单词或短语会自动速查；选中长句可直接针对它提问。</div>`;
     return;
   }
   stream.innerHTML = chatHistory
-    .map((m) => {
+    .map((m, idx) => {
       if (m.role === "user") {
         return `<div class="msg-user">${esc(m.content)}${
           m.ctxLabel ? `<div class="msg-user-ctx">${esc(m.ctxLabel)}</div>` : ""
         }</div>`;
+      }
+      if (m.role === "lookup") {
+        const ipa = m.phonetic ? `<span class="lk-ipa">/${esc(normalizePhonetic(m.phonetic))}/</span>` : "";
+        const dictBlock = m.dictLoading
+          ? `<div class="lk-dict" style="color:var(--ink-3);">查词典中…</div>`
+          : m.dictTrans
+            ? `<div class="lk-dict">${esc(m.dictTrans)}</div>`
+            : "";
+        const aiBody = m.aiError
+          ? `<p style="color:var(--red);">${esc(m.aiError)}</p>`
+          : m.aiText
+            ? renderMd(m.aiText)
+            : m.aiLoading
+              ? `<p style="color:var(--ink-3);">正在生成语境释义…</p>`
+              : "";
+        const aiBlock = aiBody ? `<div class="lk-ai">${aiBody}</div>` : "";
+        const footText = m.cancelled
+          ? "已取消记录"
+          : m.contextId
+            ? "✓ 已自动记入词库"
+            : m.dictLoading
+              ? "记录中…"
+              : "仅词典速查";
+        const cancelBtn =
+          m.contextId && !m.cancelled
+            ? `<button class="lk-cancel" type="button" data-act="lk-cancel" data-idx="${idx}">取消记录</button>`
+            : "";
+        return `<div class="msg-lookup">
+          <div class="lk-head">
+            <div class="lk-title-wrap">
+              <span class="lk-word">${esc(m.word)}</span>
+              ${ipa}
+              <button class="lk-speak" type="button" data-act="lk-speak" data-word="${esc(m.word)}" title="发音" aria-label="发音">${SPEAKER_SVG}</button>
+            </div>
+            ${cancelBtn}
+          </div>
+          ${dictBlock}
+          ${aiBlock}
+          <div class="lk-foot">${footText}</div>
+        </div>`;
       }
       return `<div class="msg-ai">${
         m.content ? renderMd(m.content) : `<p style="color:var(--ink-3);">AI 老师思考中…</p>`
@@ -188,6 +259,16 @@ function renderChat() {
     })
     .join("");
   stream.scrollTop = stream.scrollHeight;
+}
+
+function abortLookupPort() {
+  if (!lookupPort) return;
+  try {
+    lookupPort.disconnect();
+  } catch {
+    /* 忽略 */
+  }
+  lookupPort = null;
 }
 
 function resetChat() {
@@ -199,11 +280,151 @@ function resetChat() {
     }
     chatPort = null;
   }
+  abortLookupPort();
+  lookupSeq++;
   chatStreaming = false;
   $("chat-send").disabled = false;
   chatHistory = [];
   $("chat-hint").hidden = true;
   renderChat();
+}
+
+/** 方案 B：侧边栏打开时选中短词/短语，直接在对话区展示词典 + 一句话 AI 语境释义，同时保留底部引用框便于追问 */
+async function runSidePanelLookup(sel) {
+  if (!sel?.word || !currentState?.config?.token) return;
+  if (currentView !== "chat") setView("chat");
+  abortLookupPort();
+  const seq = ++lookupSeq;
+
+  const entry = {
+    role: "lookup",
+    word: sel.word,
+    phonetic: "",
+    dictTrans: "",
+    dictLoading: true,
+    aiText: "",
+    aiLoading: true,
+    aiError: "",
+    wordId: "",
+    contextId: "",
+    cancelled: false,
+    content: "",
+  };
+  chatHistory.push(entry);
+  renderChat();
+
+  let contextLayers = { sentence: sel.sentence || "", nearContext: [] };
+  let signals = undefined;
+
+  try {
+    if (sel.recordBody) {
+      const res = await send({ type: "rf:record", body: sel.recordBody });
+      if (seq !== lookupSeq) return;
+      const payload = res?.json ?? res;
+      entry.dictLoading = false;
+      if (payload?.quote) {
+        entry.word = payload.quote;
+        entry.phonetic = payload.dict?.entry?.phonetic || "";
+        entry.dictTrans = cleanTranslation(payload.dict?.entry?.translation || "");
+        entry.wordId = payload.wordId || "";
+        entry.contextId = payload.contextId || "";
+        if (payload.contextLayers) contextLayers = payload.contextLayers;
+        if (payload.signals) signals = { ...payload.signals, dictHit: Boolean(payload.dict?.entry) };
+        if (payload.wordId && currentSummary) {
+          const gloss = entry.dictTrans.split(/[\n；;]/)[0]?.trim() || payload.gloss || "";
+          const prev = currentSummary.sessionWords || [];
+          currentSummary.sessionWords = [
+            { id: String(payload.wordId), text: entry.word, gloss, recordedAt: Date.now() },
+            ...prev.filter((w) => String(w.id) !== String(payload.wordId)),
+          ];
+          renderWordList();
+        }
+      }
+    } else {
+      const r = await send({
+        type: "rf:api",
+        payload: { path: `/api/extension/dict?word=${encodeURIComponent(sel.word)}` },
+      });
+      if (seq !== lookupSeq) return;
+      entry.dictLoading = false;
+      const d = r?.json?.entry;
+      if (d) {
+        entry.phonetic = d.phonetic || "";
+        entry.dictTrans = cleanTranslation(d.translation || "");
+      }
+    }
+  } catch (err) {
+    if (seq !== lookupSeq) return;
+    entry.dictLoading = false;
+    entry.aiError = err instanceof Error ? err.message : "查询失败";
+    entry.aiLoading = false;
+    renderChat();
+    return;
+  }
+
+  entry.content = [entry.word, entry.dictTrans].filter(Boolean).join(" — ");
+  renderChat();
+
+  const port = chrome.runtime.connect({ name: "rf:explainStream" });
+  lookupPort = port;
+  const ctxId = entry.contextId;
+
+  port.onMessage.addListener((msg) => {
+    if (seq !== lookupSeq) {
+      try {
+        port.disconnect();
+      } catch {
+        /* 忽略 */
+      }
+      return;
+    }
+    if (msg?.chunk) {
+      entry.aiText += msg.chunk;
+      if (entry.aiText.includes(STREAM_RESET)) entry.aiText = entry.aiText.split(STREAM_RESET).pop() || "";
+      entry.aiLoading = false;
+      renderChat();
+    } else if (msg?.error) {
+      entry.aiError = msg.error;
+      entry.aiLoading = false;
+      renderChat();
+      try {
+        port.disconnect();
+      } catch {
+        /* 忽略 */
+      }
+      if (lookupPort === port) lookupPort = null;
+    } else if (msg?.done) {
+      entry.aiLoading = false;
+      entry.content = [entry.word, entry.dictTrans, entry.aiText].filter(Boolean).join("\n");
+      renderChat();
+      if (ctxId && entry.aiText.trim()) {
+        void send({ type: "rf:gloss", body: { contextId: ctxId, turns: [{ text: entry.aiText.trim() }] } }).catch(() => {});
+      }
+      try {
+        port.disconnect();
+      } catch {
+        /* 忽略 */
+      }
+      if (lookupPort === port) lookupPort = null;
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (lookupPort === port) lookupPort = null;
+  });
+
+  port.postMessage({
+    type: "start",
+    body: {
+      word: entry.word,
+      contextLayers,
+      language: currentState?.config?.language || "en",
+      monolingual: false,
+      askKind: "auto",
+      prompt: QUICK_GLOSS_PROMPT,
+      ...(signals ? { signals } : {}),
+    },
+  });
 }
 
 async function sendPageChat(questionText) {
@@ -219,7 +440,10 @@ async function sendPageChat(questionText) {
   $("chat-hint").hidden = true;
   $("chat-input").value = "";
 
-  const historyForReq = chatHistory.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+  const historyForReq = chatHistory
+    .slice(-8)
+    .filter((m) => m.content)
+    .map((m) => ({ role: m.role === "lookup" ? "assistant" : m.role, content: m.content }));
   const ctxLabel = selectedCtx?.word
     ? `引用：${selectedCtx.word.slice(0, 36)}${selectedCtx.word.length > 36 ? "…" : ""}`
     : currentSummary?.tab?.title || "";
@@ -468,6 +692,34 @@ $("word-list").addEventListener("click", async (e) => {
   $("chat-input").focus();
 });
 
+$("chat-stream").addEventListener("click", async (e) => {
+  const btn = e.target.closest?.("button[data-act]");
+  if (!btn) return;
+  if (btn.dataset.act === "lk-speak") {
+    speakText(btn.dataset.word || "");
+    return;
+  }
+  if (btn.dataset.act === "lk-cancel") {
+    const idx = Number(btn.dataset.idx);
+    const entry = chatHistory[idx];
+    if (!entry || !entry.contextId || entry.cancelled) return;
+    btn.disabled = true;
+    try {
+      await send({ type: "rf:unrecord", wordId: entry.wordId, contextId: entry.contextId });
+      entry.cancelled = true;
+      if (currentSummary && entry.wordId) {
+        currentSummary.sessionWords = (currentSummary.sessionWords || []).filter(
+          (w) => String(w.id) !== String(entry.wordId),
+        );
+        renderWordList();
+      }
+      renderChat();
+    } catch {
+      btn.disabled = false;
+    }
+  }
+});
+
 $("chat-send").addEventListener("click", () => void sendPageChat($("chat-input").value));
 $("chat-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
@@ -513,6 +765,9 @@ chrome.runtime.onMessage.addListener((msg) => {
   } else if (msg?.type === "rf:selectionContext" && msg.selection?.word) {
     selectedCtx = msg.selection;
     renderSelectedCtx();
+    if (msg.selection.autoLookup) {
+      void runSidePanelLookup(msg.selection);
+    }
   } else if (msg?.type === "rf:translateError" && msg.error) {
     if (currentSummary) currentSummary.translating = false;
     renderTranslateState();

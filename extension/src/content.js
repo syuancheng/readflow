@@ -22,6 +22,10 @@
   /** 服务端重试前会吐这个标记：丢掉它之前已经收到的半成品 */
   const STREAM_RESET = "\u0000RF_RESET\u0000";
 
+  /** 轻查词专用提示：只给当前语境下的一句话精准释义，不展开长篇语法和例句 */
+  const QUICK_GLOSS_PROMPT =
+    "只用一句话给出选中词/短语在这句话里的准确中文语境释义（格式：「语境释义：…」），严禁展开语法分析、句子成分、例句或任何多余解释。";
+
   let config = null;
   let words = [];
   let entries = [];
@@ -30,6 +34,9 @@
   let shadow = null;
   let bar = null;
   let panel = null;
+  let toastEl = null;
+  let toastTimer = null;
+  let shownSidepanelHint = false;
   let observer = null;
   let debounceTimer = null;
   /** P64：本页本次会话新收的词，实时同步给 Side Panel */
@@ -103,10 +110,10 @@
       padding: 8px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .rf-menu button:hover { background: #f1fbe9; }
 
-    /* P65b：腾讯混元风行内浮卡（Popover），精确定位在选词正下方，不遮挡网页 */
+    /* P65b：腾讯混元风行内浮卡（Popover），精确定位在选词正下方，宽敞易读不遮挡网页 */
     .rf-panel {
-      position: fixed; top: 80px; left: 80px; width: 360px; max-width: calc(100vw - 24px);
-      max-height: min(440px, calc(100vh - 32px));
+      position: fixed; top: 80px; left: 80px; width: 440px; max-width: calc(100vw - 24px);
+      max-height: min(520px, calc(100vh - 32px));
       display: none; flex-direction: column;
       background: #fff; border: 1px solid #e3f0d9; border-radius: 14px;
       box-shadow: 0 10px 32px rgba(32, 72, 12, 0.13);
@@ -168,6 +175,16 @@
       border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 400; cursor: pointer;
     }
     .rf-side-ask-btn:hover { background: #e5f5d9; }
+    .rf-sp-toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      z-index: 2147483647; pointer-events: none; opacity: 0;
+      padding: 7px 14px; border-radius: 999px;
+      background: rgba(36, 92, 0, 0.92); color: #fff;
+      font-size: 12px; font-weight: 500; letter-spacing: 0.01em;
+      box-shadow: 0 6px 20px rgba(24, 56, 8, 0.22);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .rf-sp-toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
     .rf-feedback-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 12px; color: #6b6b6b; }
     .rf-fb-dot { color: #afafaf; }
     .rf-feedback-btn { border: 0; background: transparent; padding: 0; color: #6b6b6b; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -244,6 +261,10 @@
     panel.setAttribute("aria-hidden", "true");
     shadow.appendChild(panel);
 
+    toastEl = document.createElement("div");
+    toastEl.className = "rf-sp-toast";
+    shadow.appendChild(toastEl);
+
     document.documentElement.appendChild(host);
 
     bar.addEventListener("click", (e) => {
@@ -288,7 +309,10 @@
       if (act === "speak") return speak(currentWord);
       if (act === "askSidePanel") {
         if (panelState) {
-          broadcastSelection(panelState.quote, sentenceText());
+          const q = panelState.quote;
+          const sent = sentenceText();
+          closePanel();
+          broadcastSelection(q, sent, { autoLookup: false });
           void send({ type: "rf:openSidePanel" }).catch(() => {});
         }
         return;
@@ -859,20 +883,9 @@
     return `<div class="rf-turn">${ask}<div class="rf-turn-text" data-turn="${i}">${body}</div>${retry}${feedbackHtml(t, i)}</div>`;
   }
 
-  /** P32 F5：只在「已完成 + 有 answerId + 两个开关都开着」时显示反馈行 */
-  function feedbackHtml(t, i) {
-    if (!panelState?.feedbackEnabled || t.status !== "done" || !t.answerId) return "";
-    if (!t.text || /^\[Error:/.test(t.text)) return "";
-    const labels = [["shallow", "太浅"], ["right", "刚好"], ["deep", "太深"]];
-    const parts = labels
-      .map(([r, label], j) => {
-        const dot = j > 0 ? '<span class="rf-fb-dot"> · </span>' : "";
-        const on = t.feedback === r ? " rf-feedback-on" : "";
-        return `${dot}<button class="rf-feedback-btn${on}" data-act="rate" data-idx="${i}" data-rating="${r}" aria-pressed="${t.feedback === r}">${label}</button>`;
-      })
-      .join("");
-    const titleAttr = t.feedbackError ? ' title="' + esc(t.feedbackError) + '"' : "";
-    return '<div class="rf-feedback-row"' + titleAttr + '><span>这次讲得：</span>' + parts + "</div>";
+  /** 浮卡内暂不展示反馈行，保持轻巧紧凑 */
+  function feedbackHtml() {
+    return "";
   }
 
   /** 乐观更新；失败恢复原状并把原因放进 title，不打断阅读 */
@@ -999,8 +1012,8 @@
     if (!panel || !rect) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const pw = Math.min(380, vw - 24);
-    const estH = 360;
+    const pw = Math.min(440, vw - 24);
+    const estH = 380;
     let left = Math.max(12, Math.min(rect.left, vw - pw - 12));
     let top = rect.bottom + 10;
     if (top + estH > vh - 12 && rect.top - estH - 10 > 12) {
@@ -1012,8 +1025,20 @@
     panel.style.top = `${Math.round(top)}px`;
   }
 
+  /** 侧边栏开启时首次划词弹一次轻提醒，避免用户疑惑为何左侧不再弹浮卡 */
+  function showSidepanelHintOnce() {
+    if (shownSidepanelHint || !toastEl) return;
+    shownSidepanelHint = true;
+    toastEl.textContent = "侧边栏已开启：划词已直接发送至右侧，不再遮挡正文";
+    toastEl.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl?.classList.remove("on");
+    }, 3200);
+  }
+
   /** 把当前选中的词与所在句同步给右侧 Chrome Side Panel 对话框 */
-  function broadcastSelection(word, sentence) {
+  function broadcastSelection(word, sentence, extra = {}) {
     try {
       chrome.runtime.sendMessage(
         {
@@ -1023,6 +1048,7 @@
             sentence: String(sentence || "").trim(),
             url: location.href,
             title: document.title,
+            ...extra,
           },
         },
         () => {
@@ -1081,7 +1107,7 @@
       </div>
       <div class="rf-p-foot">
         <span style="font-size:11px;color:#7c8a7c;">${s.readOnlyRecall ? "✓ 词库已存 · 只读回看" : s.contextId ? "✓ 已自动记入词库" : "查询中…"}</span>
-        <button class="rf-side-ask-btn" data-act="askSidePanel" type="button">在侧边栏继续问 AI →</button>
+        <button class="rf-side-ask-btn" data-act="askSidePanel" type="button">在侧边栏深挖 →</button>
       </div>
     `;
     if (lastAnchorRect) positionPopover(lastAnchorRect);
@@ -1426,7 +1452,10 @@
         ];
         notifyPageSummary();
       }
-      if (payload.autoExplain) triggerAI({ askKind: "auto" });
+      // 侧边栏关闭时的轻量浮卡：除词典释义外，默认调一次模型，只给一句话上下文语境释义
+      if (threadTurns.length === 0) {
+        triggerAI({ askKind: "auto", prompt: QUICK_GLOSS_PROMPT });
+      }
       void resync();
     } catch (err) {
       if (!panelState || seq !== panelSeq) return;
@@ -1546,12 +1575,13 @@
     if (config.token) void resync();
 
     // 拖选/双击松手：
-    // 1) 任意长度选区（≤1000字，词/短语/整句/整段）像 VS Code 选代码一样实时同步到右侧 Side Panel 作为引用预览卡；
-    // 2) 若是单词或短语（≤120字），同时弹出清爽的 ReadFlow 行内浮卡查义并记词。
+    // - 侧边栏【已打开】：左侧完全不弹浮卡（首次弹一次轻提醒），所有选中直接发往右侧侧边栏；
+    //   短词/短语（≤4词）由侧边栏顺手查词典+一句话语境释义并记词；长句仅挂载到右侧引用框等用户提问。
+    // - 侧边栏【已关闭】：左侧弹出轻量浮卡（词典释义 + AI 一句话语境释义，不展开多余内容）。
     let lastMouseUpLookupAt = 0;
     document.addEventListener(
       "mouseup",
-      (e) => {
+      async (e) => {
         if (onOwnSite() || !config?.token) return;
         const path = typeof e.composedPath === "function" ? e.composedPath() : [];
         if (host && (path.includes(host) || e.target === host)) return;
@@ -1559,21 +1589,70 @@
         const sel = window.getSelection();
         const selected = sel && !sel.isCollapsed ? sel.toString().trim() : "";
         if (!selected || !/\p{L}/u.test(selected)) return;
-        const range = sel.getRangeAt(0);
-        // 提取所在段落/句子作为辅助上下文
+        const range = sel.getRangeAt(0).cloneRange();
+
+        // 同步提取所在段落/句子与锚点坐标（避免 await 之后选区变化）
         let ctxSentence = "";
+        let recordBody = null;
         try {
           const blk = blockOf(range.startContainer);
           const raw = blockRawText(blk);
           const norm = RF.normalizeBlockText(raw);
           if (norm && norm.length <= 1200) ctxSentence = norm;
+
+          const startRaw = offsetInBlock(blk, range.startContainer, range.startOffset);
+          const endRaw = offsetInBlock(blk, range.endContainer, range.endOffset);
+          let quote = RF.normalizeBlockText(selected);
+          let start = -1;
+          if (startRaw >= 0 && endRaw >= startRaw && endRaw <= raw.length) {
+            const fromRaw = RF.normalizeBlockText(raw.slice(startRaw, endRaw));
+            if (fromRaw) quote = fromRaw;
+            const ns = RF.normalizedIndex(raw, startRaw);
+            start = norm.indexOf(quote, Math.max(0, ns - 1));
+            if (start < 0) start = norm.indexOf(quote);
+          }
+          const end = start >= 0 ? start + quote.length : -1;
+          if (quote && start >= 0 && norm.slice(start, end) === quote) {
+            const sent = RF.sentenceAround(norm, start, end);
+            if (sent) ctxSentence = sent;
+            const repeatCount = (repeatMap.get(sent) || 0) + 1;
+            repeatMap.set(sent, repeatCount);
+            recordBody = {
+              word: quote,
+              block: norm,
+              start,
+              end,
+              url: location.href,
+              title: document.title,
+              source: "select",
+              repeatCount,
+            };
+          }
         } catch {
           /* 忽略 */
         }
-        // 像 VS Code 一样，把选中的词/句子/段落实时推给右侧 Side Panel 展示引用预览卡片
-        broadcastSelection(selected.slice(0, 1000), ctxSentence);
 
-        // 长句/整段（>120字）：只挂进右侧 Side Panel 供提问，不弹出挡视线的小词典浮卡
+        let spOpen = false;
+        try {
+          const res = await send({ type: "rf:isSidePanelOpen" });
+          spOpen = Boolean(res?.open);
+        } catch {
+          spOpen = false;
+        }
+
+        if (spOpen) {
+          if (panelState) closePanel();
+          showSidepanelHintOnce();
+          const wordsInSel = selected.split(/\s+/).filter(Boolean).length;
+          const isShortPhrase = RF.isLookupSelection(selected) && wordsInSel <= 4 && selected.length <= 60;
+          broadcastSelection(selected.slice(0, 1000), ctxSentence, {
+            autoLookup: isShortPhrase,
+            recordBody: isShortPhrase ? recordBody : null,
+          });
+          return;
+        }
+
+        // 侧边栏关闭：短词/短语走左侧轻浮卡，长句不弹遮挡卡片
         if (!RF.isLookupSelection(selected)) return;
 
         lastMouseUpLookupAt = Date.now();

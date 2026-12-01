@@ -6,16 +6,16 @@
     <title>ReadFlow · 侧边栏</title>
     <style>
       :root {
-        --bg-1: #e4f8d6;
-        --bg-2: #f6fcf2;
-        --bg-3: #eaf7e6;
+        --bg-1: #f3fbf0;
+        --bg-2: #f8fdf6;
+        --bg-3: #f4fbf1;
         --surface: #ffffff;
-        --subtle: #f4f9f1;
+        --subtle: #f7fcf4;
         --green: #58cc02;
         --green-deep: #245c00;
         --green-edge: #46a302;
-        --green-soft: #eefae4;
-        --green-border: #cdebb6;
+        --green-soft: #f4fbf0;
+        --green-border: #dcefd0;
         --ink: #222922;
         --ink-2: #5d6b5d;
         --ink-3: #8c9a8c;
@@ -415,6 +415,94 @@
       }
       .msg-ai strong { font-weight: 600; color: #1b241b; }
 
+      /* 侧边栏内嵌速查卡片（选中短词/短语时自动展示词典+一句话语境释义） */
+      .msg-lookup {
+        align-self: stretch;
+        background: var(--surface);
+        border: 1px solid var(--green-border);
+        border-radius: 16px;
+        padding: 11px 13px;
+        color: var(--ink);
+        box-shadow: 0 2px 12px rgba(40, 96, 12, 0.05);
+      }
+      .lk-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .lk-title-wrap {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+      }
+      .lk-word {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--ink);
+        word-break: break-word;
+      }
+      .lk-ipa {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--ink-3);
+      }
+      .lk-speak {
+        border: 1px solid var(--line);
+        background: #f8fbf6;
+        color: #4d6b3c;
+        border-radius: 50%;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .lk-speak:hover { background: var(--green-soft); color: var(--green-deep); border-color: var(--green-border); }
+      .lk-cancel {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font: inherit;
+        font-size: 11.5px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .lk-cancel:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
+      .lk-cancel:disabled { opacity: 0.45; cursor: default; }
+      .lk-dict {
+        margin-top: 6px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--ink-2);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .lk-ai {
+        margin-top: 7px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: #f6fcf2;
+        border: 1px solid #e4f3d8;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--ink);
+        word-break: break-word;
+      }
+      .lk-ai p { margin: 0; }
+      .lk-foot {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+
       /* 底部常驻输入框（首页与对话页共用） */
       .chat-box {
         flex-shrink: 0;
@@ -464,31 +552,33 @@
       }
       .chat-clear:hover { color: var(--ink); }
 
-      /* VS Code 风格选中引用预览卡片 */
+      /* 极简选中引用框（无多余标题，单行/两行紧凑展示 + 右侧 ×） */
       .sel-quote {
-        margin-bottom: 8px;
-        padding: 7px 10px;
-        border-radius: 10px;
-        background: #f5fcf0;
-        border: 1px solid #d5ecc3;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        margin-bottom: 6px;
+        padding: 5px 8px;
+        border-radius: 9px;
+        background: #f7fcf4;
+        border: 1px solid #e4f3d8;
         border-left: 3px solid var(--green);
       }
-      .sel-quote-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--green-deep);
-        margin-bottom: 2px;
+      .sel-quote-mark {
+        color: var(--green-edge);
+        font-weight: 700;
+        font-size: 14px;
+        line-height: 1.2;
+        flex-shrink: 0;
       }
       .sel-quote-body {
+        flex: 1;
+        min-width: 0;
         font-size: 12px;
-        line-height: 1.5;
+        line-height: 1.45;
         color: var(--ink-2);
         display: -webkit-box;
-        -webkit-line-clamp: 3;
+        -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
         word-break: break-word;
@@ -607,8 +697,8 @@
 
       <div id="chat-stream" class="chat-stream">
         <div class="chat-empty">
-          在左侧文章中选中任意词、句子或段落，<br />
-          即可直接针对选中内容向 AI 老师提问。
+          侧边栏开启时，左侧划词将直接显示在这里，不再弹出遮挡浮卡。<br />
+          选中单词或短语会自动速查；选中长句可直接针对它提问。
         </div>
       </div>
     </div>
@@ -678,13 +768,11 @@
         <button id="toggle-view-btn" class="chat-switch-btn" type="button">对话 ↗</button>
       </div>
 
-      <!-- VS Code 风格：左侧选中的词或句子预览卡片 -->
+      <!-- 极简选中引用框 -->
       <div id="sel-quote" class="sel-quote" hidden>
-        <div class="sel-quote-head">
-          <span>已选中内容（将针对这段提问）</span>
-          <button id="chat-ctx-clear" class="chat-clear" type="button" title="取消引用">×</button>
-        </div>
+        <span class="sel-quote-mark" aria-hidden="true">“</span>
         <div id="sel-quote-body" class="sel-quote-body"></div>
+        <button id="chat-ctx-clear" class="chat-clear" type="button" title="取消引用">×</button>
       </div>
 
       <div id="chat-quick" class="chat-quick">
