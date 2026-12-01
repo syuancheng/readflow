@@ -14,6 +14,8 @@ import {
   formatDurationHero,
   formatMinutes,
   LISTENING_MODE_LABEL,
+  parseListeningDuration,
+  type ListeningDurationUnit,
   type ListeningMode,
 } from "@/lib/listening";
 import type { DayStat, ListeningStats, ReadingStats } from "@/lib/stats";
@@ -56,6 +58,7 @@ export default function StatsClient({
 
   // 听力手动录入表单状态
   const [minutesInput, setMinutesInput] = useState("");
+  const [durationUnit, setDurationUnit] = useState<ListeningDurationUnit>("min");
   const [mode, setMode] = useState<ListeningMode>("intensive");
   const [logDate, setLogDate] = useState(todayKey);
   const [note, setNote] = useState("");
@@ -79,17 +82,16 @@ export default function StatsClient({
     }
   }
 
+  const durationPreview = minutesInput.trim()
+    ? parseListeningDuration(minutesInput, durationUnit)
+    : null;
+
   async function handleListeningSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
-    const trimmed = minutesInput.trim();
-    if (!trimmed) {
-      setFormError("请输入听懂时长（分钟）");
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0.1 || parsed > 600) {
-      setFormError("时长需在 0.1 到 600 分钟之间（如 0.5 表示 30 秒）");
+    const parsed = parseListeningDuration(minutesInput, durationUnit);
+    if (!parsed.ok) {
+      setFormError(parsed.error);
       return;
     }
 
@@ -99,7 +101,7 @@ export default function StatsClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          minutes: parsed,
+          minutes: parsed.minutes,
           logDate: logDate || todayKey,
           mode,
           note: note.trim() || undefined,
@@ -372,27 +374,46 @@ export default function StatsClient({
             </div>
 
             <form onSubmit={handleListeningSubmit}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[144px_144px_156px_minmax(0,1fr)_auto] gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[224px_144px_156px_minmax(0,1fr)_auto] gap-3 items-end">
                 <div>
                   <label
                     htmlFor="listening-minutes"
                     className="block text-xs font-semibold text-ink-soft mb-1"
                   >
-                    听懂时长（分钟）
+                    听懂时长
                   </label>
-                  <input
-                    id="listening-minutes"
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
-                    min="0.1"
-                    max="600"
-                    value={minutesInput}
-                    onChange={(e) => setMinutesInput(e.target.value)}
-                    placeholder="如 15 或 0.5"
-                    className="rf-field-input"
-                    required
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="listening-minutes"
+                      type="text"
+                      inputMode="decimal"
+                      value={minutesInput}
+                      onChange={(e) => {
+                        setMinutesInput(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      placeholder={durationUnit === "min" ? "如 15 或 1:30" : "如 45 或 1:30"}
+                      className="rf-field-input min-w-0 flex-1"
+                      required
+                    />
+                    <div className="rf-seg h-11 items-center shrink-0" role="group" aria-label="时长单位">
+                      {(
+                        [
+                          ["min", "分"],
+                          ["sec", "秒"],
+                        ] as const
+                      ).map(([u, label]) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => setDurationUnit(u)}
+                          className={`duo-tab px-2 ${durationUnit === u ? "duo-tab-active" : ""}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -457,25 +478,33 @@ export default function StatsClient({
                 </button>
               </div>
 
-              {/* 快捷时长填充 chip */}
-              <div className="flex items-center gap-2 flex-wrap mt-3">
-                <span className="text-xs text-ink-soft">快捷填入：</span>
-                {QUICK_MINUTES.map((m) => {
-                  const active = minutesInput.trim() === String(m);
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => {
-                        setMinutesInput(String(m));
-                        setFormError(null);
-                      }}
-                      className={`rf-chip ${active ? "rf-chip-active" : ""}`}
-                    >
-                      {m} 分钟
-                    </button>
-                  );
-                })}
+              {/* 快捷时长填充 chip + 实时换算预览 */}
+              <div className="flex items-center justify-between gap-2 flex-wrap mt-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-ink-soft">快捷填入：</span>
+                  {QUICK_MINUTES.map((m) => {
+                    const active = durationUnit === "min" && minutesInput.trim() === String(m);
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setDurationUnit("min");
+                          setMinutesInput(String(m));
+                          setFormError(null);
+                        }}
+                        className={`rf-chip ${active ? "rf-chip-active" : ""}`}
+                      >
+                        {m} 分钟
+                      </button>
+                    );
+                  })}
+                </div>
+                {durationPreview?.ok && (
+                  <span className="text-xs text-ink-soft">
+                    将记为：<strong className="text-ink">{durationPreview.label}</strong>
+                  </span>
+                )}
               </div>
 
               {formError && (

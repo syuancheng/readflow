@@ -54,6 +54,7 @@
   font-size: var(--rf-text-sm);
   line-height: var(--rf-leading-sm);
   text-align: left;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

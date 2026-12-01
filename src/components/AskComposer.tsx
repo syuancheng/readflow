@@ -243,7 +243,7 @@ export default function AskComposer({
           ref={box}
           className="rf-composer-input"
           aria-label="向 AI 提问"
-          placeholder="我有别的问题…"
+          placeholder="我有别的问题…（Shift+Enter 换行）"
           rows={1}
           maxLength={ASK_MAX_CHARS}
           value={text}
