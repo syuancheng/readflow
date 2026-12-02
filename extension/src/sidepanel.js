@@ -431,15 +431,21 @@ function showCardToast({ word, status, cardCount, error, viewUrl }) {
 
 function splitCardSuggestion(raw) {
   const lines = String(raw || "").split(/\r?\n/);
-  let last = lines.length - 1;
-  while (last >= 0 && !lines[last].trim()) last--;
-  if (last < 0) return { body: "", suggestion: "" };
-  const line = lines[last].trim();
-  if (/^制卡建议\s*[：:]/.test(line)) {
-    return {
-      body: lines.slice(0, last).join("\n").trimEnd(),
-      suggestion: line.replace(/^制卡建议\s*[：:]\s*/, "").trim() || "建议做成复习卡片",
-    };
+  // 从末尾往前最多扫 3 个非空行，兼容模型偶尔在「制卡建议：」后多补一句括号提示的情况
+  let checked = 0;
+  for (let i = lines.length - 1; i >= 0 && checked < 3; i--) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    checked++;
+    if (/^制卡建议\s*[：:]/.test(line)) {
+      const suggestion = line.replace(/^制卡建议\s*[：:]\s*/, "").trim() || "建议做成复习卡片";
+      const kept = lines.filter((_, idx) => {
+        if (idx === i) return false;
+        if (idx > i && /^[（(].*按钮.*卡.*[）)]$/.test(lines[idx].trim())) return false;
+        return true;
+      });
+      return { body: kept.join("\n").trimEnd(), suggestion };
+    }
   }
   return { body: String(raw || ""), suggestion: "" };
 }
@@ -549,6 +555,9 @@ function renderSummary(summary) {
   renderWordList();
 }
 
+const THINKING_DOTS_HTML = `<span class="rf-thinking"><span class="rf-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+const THINKING_LABEL_HTML = `<span class="rf-thinking"><span class="rf-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="rf-thinking-label">思考中</span></span>`;
+
 function renderChat() {
   const stream = $("chat-stream");
   if (!chatHistory.length) {
@@ -570,7 +579,7 @@ function renderChat() {
       }
       if (m.role === "card_run") {
         if (m.status === "generating") {
-          return `<div class="card-run"><span>正在为「${esc(m.word)}」制作复习卡片…</span></div>`;
+          return `<div class="card-run"><span style="display:inline-flex;align-items:center;gap:8px;"><span class="rf-spinner" aria-hidden="true"></span><span>正在为「${esc(m.word)}」制作复习卡片…</span></span></div>`;
         }
         if (m.status === "ready" || m.status === "pushed") {
           return `<div class="card-run ok">
@@ -599,14 +608,13 @@ function renderChat() {
         const { body: cleanAiBody, suggestion: aiSuggest } = splitCardSuggestion(
           (m.aiText || "").replace(/^(?:语境)?释义\s*[：:]\s*/gm, ""),
         );
-        const aiBody = m.aiError
-          ? `<p style="color:var(--red);">${esc(m.aiError)}</p>`
+        const aiBlock = m.aiError
+          ? `<div class="msg-ai-err" style="margin-top:8px;"><span>${esc(m.aiError)}</span><button class="card-run-btn" type="button" data-act="lk-retry" data-idx="${idx}">重试</button></div>`
           : cleanAiBody
-            ? renderMd(cleanAiBody)
+            ? `<div class="lk-ai">${renderMd(cleanAiBody)}</div>`
             : m.aiLoading
-              ? `<p style="color:var(--ink-3);">…</p>`
+              ? `<div class="lk-ai">${THINKING_DOTS_HTML}</div>`
               : "";
-        const aiBlock = aiBody ? `<div class="lk-ai">${aiBody}</div>` : "";
         const suggestBlock =
           aiSuggest &&
           !m.suggestionDismissed &&
@@ -676,7 +684,7 @@ function renderChat() {
               </div>
             </div>`
           : "";
-      const fallback = m.status === "streaming" ? `<p style="color:var(--ink-3);">AI 老师思考中…</p>` : "";
+      const fallback = m.status === "streaming" ? THINKING_LABEL_HTML : "";
       return `<div class="msg-ai">${aiMain ? renderMd(aiMain) : fallback}${aiSuggestHtml}</div>`;
     })
     .join("");
@@ -752,7 +760,7 @@ function drainLookupQueue() {
     if (next) {
       next.queued = false;
       renderQueueTray();
-      chatHistory.push(next);
+      if (!chatHistory.includes(next)) chatHistory.push(next);
       void executeSidePanelLookup(next);
       return;
     }
@@ -988,7 +996,7 @@ async function executeSidePanelLookup(entry) {
     if (!streamEnded && seq === lookupSeq) {
       entry.aiLoading = false;
       if (!entry.aiText.trim() && !entry.aiError) {
-        entry.aiError = "连接已中断";
+        entry.aiError = "连接中断（可能是网络波动或模型响应过久）";
       }
       endStream(false);
     }
@@ -1161,42 +1169,12 @@ async function runChatTurn(aiTurn) {
   });
 }
 
-function isCardIntentMessage(q) {
-  if (!q || q.length > 22) return false;
-  if (/(?:制卡|建卡|做成?一?张?卡片|做一?张?卡|建一?张?卡)/.test(q)) return true;
-  // 若上一轮 AI 刚聊到建卡/制卡，用户说「建一下 / 就这样建 / 好的建吧」也直接触发真实制卡
-  if (/(?:建一下|这样建|建吧|做吧)/.test(q)) {
-    for (let i = chatHistory.length - 1; i >= 0; i--) {
-      const m = chatHistory[i];
-      if (m.role === "assistant" && m.content) {
-        return /卡/.test(m.content);
-      }
-      if (m.role === "divider" || m.role === "lookup") break;
-    }
-  }
-  return false;
-}
-
 async function sendPageChat(questionText) {
   const q = String(questionText || "").trim();
   if (!q) return;
   if (!currentState?.config?.token) {
     $("chat-hint").hidden = false;
     $("chat-hint").textContent = "请先在「设置」里填好插件 Token";
-    return;
-  }
-  // 用户自然表达「做成卡片 / 制卡 / 建卡 / 帮我建一下」时，直接触发真实制卡流程，绝不让大模型口头假装建卡
-  if (isCardIntentMessage(q)) {
-    $("chat-input").value = "";
-    $("chat-send").classList.remove("ready");
-    const activeLk = latestActiveLookup();
-    if (!activeLk) {
-      $("chat-hint").hidden = false;
-      $("chat-hint").textContent = "请先在左侧网页划选一个词或短语，再发起制卡";
-      return;
-    }
-    $("chat-hint").hidden = true;
-    void triggerSidePanelMakeCard(activeLk);
     return;
   }
   // 发起提问自动切入全屏沉浸对话视图（对标混元图 2）
@@ -1514,6 +1492,30 @@ $("chat-stream").addEventListener("click", async (e) => {
   }
   if (btn.dataset.act === "lk-drop-queue") {
     dropQueuedLookup(Number(btn.dataset.idx));
+    return;
+  }
+  if (btn.dataset.act === "lk-retry") {
+    const idx = Number(btn.dataset.idx);
+    const entry = chatHistory[idx];
+    if (!entry || entry.role !== "lookup") return;
+    if (!entry.sel) {
+      entry.sel = {
+        word: entry.word,
+        sentence: activeWordCtx?.word === entry.word ? activeWordCtx.sentence || "" : "",
+        url: currentSummary?.tab?.url || "",
+        title: currentSummary?.tab?.title || "",
+        recordBody: null,
+      };
+    }
+    entry.aiText = "";
+    entry.aiError = "";
+    if (lookupRunning) {
+      entry.queued = true;
+      lookupQueue.push(entry);
+      renderQueueTray();
+    } else {
+      void executeSidePanelLookup(entry);
+    }
     return;
   }
   if (btn.dataset.act === "lk-card") {

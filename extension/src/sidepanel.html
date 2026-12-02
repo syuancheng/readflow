@@ -601,6 +601,60 @@
         font-size: 12px;
       }
 
+      /* 灵动思考/生成动效（纯 CSS 60fps 合成层动画） */
+      @keyframes rf-dot-bounce {
+        0%, 80%, 100% { transform: translateY(0) scale(0.85); opacity: 0.35; }
+        40% { transform: translateY(-3px) scale(1); opacity: 1; }
+      }
+      @keyframes rf-shimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+      @keyframes rf-spin {
+        to { transform: rotate(360deg); }
+      }
+      .rf-thinking {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 2px 0;
+      }
+      .rf-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 14px;
+      }
+      .rf-dots i {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--green);
+        animation: rf-dot-bounce 1.2s infinite ease-in-out both;
+      }
+      .rf-dots i:nth-child(2) { animation-delay: 0.16s; }
+      .rf-dots i:nth-child(3) { animation-delay: 0.32s; }
+      .rf-thinking-label {
+        font-size: 12.5px;
+        font-weight: 500;
+        background: linear-gradient(90deg, var(--ink-3) 0%, var(--green-deep) 50%, var(--ink-3) 100%);
+        background-size: 200% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: rf-shimmer 2.2s infinite linear;
+      }
+      .rf-spinner {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        border: 2px solid var(--green-border);
+        border-top-color: var(--green);
+        animation: rf-spin 0.8s linear infinite;
+        flex-shrink: 0;
+      }
+
       /* 侧边栏内嵌速查区（无外框，直接融在白底里） */
       .msg-lookup {
         align-self: stretch;

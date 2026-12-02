@@ -45,6 +45,11 @@ function errorText(text, status) {
     if (status >= 500) return `服务端异常（HTTP ${status}），请检查 ReadFlow 服务日志`;
     return `服务返回了非预期页面（HTTP ${status}）`;
   }
+  if (status === 429) return (s ? s.slice(0, 140) : "") || "请求过于频繁或模型额度已用完（HTTP 429）";
+  if (status === 401) return (s ? s.slice(0, 140) : "") || "插件 Token 无效或登录已过期（HTTP 401）";
+  if (status === 502 || status === 503 || status === 504) {
+    return (s ? s.slice(0, 140) : "") || `上游模型繁忙或响应超时（HTTP ${status}）`;
+  }
   return (s ? s.slice(0, 140) : "") || `HTTP ${status}`;
 }
 
@@ -610,15 +615,33 @@ chrome.runtime.onConnect.addListener((port) => {
   const endpoint = port.name === "rf:pageChatStream" ? "/api/extension/page-chat" : "/api/extension/explain";
   let controller = null;
   let closed = false;
+  let keepAlive = null;
+  const clearKeepAlive = () => {
+    if (keepAlive) {
+      clearInterval(keepAlive);
+      keepAlive = null;
+    }
+  };
 
   port.onDisconnect.addListener(() => {
     closed = true;
+    clearKeepAlive();
     controller?.abort();
   });
 
   port.onMessage.addListener(async (msg) => {
     if (msg?.type !== "start") return;
     controller = new AbortController();
+    // 每 15 秒发一次空心跳，防止等待慢模型思考超过 30 秒时 Chrome MV3 回收 Service Worker
+    clearKeepAlive();
+    keepAlive = setInterval(() => {
+      if (closed) return clearKeepAlive();
+      try {
+        port.postMessage({ ping: true });
+      } catch {
+        clearKeepAlive();
+      }
+    }, 15_000);
     try {
       const config = await getConfig();
       const res = await fetch(`${config.serverUrl}${endpoint}`, {
@@ -653,7 +676,13 @@ chrome.runtime.onConnect.addListener((port) => {
       port.postMessage({ done: true });
     } catch (err) {
       if (closed || err?.name === "AbortError") return;
-      port.postMessage({ error: err instanceof Error ? err.message : String(err) });
+      const raw = err instanceof Error ? err.message : String(err);
+      const friendly = /Failed to fetch|NetworkError/i.test(raw)
+        ? "无法连接 ReadFlow 服务，请检查网络或服务状态"
+        : raw;
+      port.postMessage({ error: friendly });
+    } finally {
+      clearKeepAlive();
     }
   });
 });
