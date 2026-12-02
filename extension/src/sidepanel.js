@@ -2,20 +2,95 @@
 
 const $ = (id) => document.getElementById(id);
 
-/** 与 background 保持长连接（带断线自动重连），配合 getContexts 双保险检测侧边栏开启状态 */
+/** 当前侧边栏绑定的标签页 ID（按标签页独立开关 & 独立会话） */
+let boundTabId = null;
+
+/** 与 background 保持按标签页长连接（带断线自动重连），配合 getContexts 双保险检测当前页侧边栏开启状态 */
 let presencePort = null;
 function connectPresencePort() {
+  if (boundTabId == null) return;
   try {
-    presencePort = chrome.runtime.connect({ name: "rf:sidepanelPresence" });
-    presencePort.onDisconnect.addListener(() => {
+    if (presencePort) {
+      try {
+        presencePort.disconnect();
+      } catch {
+        /* 忽略 */
+      }
       presencePort = null;
+    }
+    const port = chrome.runtime.connect({ name: `rf:sidepanelPresence:${boundTabId}` });
+    presencePort = port;
+    port.onDisconnect.addListener(() => {
+      if (presencePort === port) presencePort = null;
       setTimeout(connectPresencePort, 1000);
     });
   } catch {
     /* 扩展重载或关闭时忽略 */
   }
 }
-connectPresencePort();
+
+function sessionStorageArea() {
+  return chrome.storage?.session || chrome.storage?.local;
+}
+
+let persistTimer = null;
+function persistTabSession() {
+  if (boundTabId == null) return;
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    const store = sessionStorageArea();
+    if (!store) return;
+    const key = `rfTabSession_${boundTabId}`;
+    const safeHistory = chatHistory.slice(-40).map((m) => {
+      if (m.role === "lookup") return { ...m, dictLoading: false, aiLoading: false };
+      if (m.role === "assistant") {
+        // 刷新/重启后未完成的流式占位不能永久停留在「思考中」
+        const { reqMeta: _omit, ...rest } = m;
+        void _omit;
+        if (rest.status === "streaming" || rest.status === "queued") {
+          return rest.content
+            ? { ...rest, status: "done" }
+            : { ...rest, status: "error", errorText: "连接已中断" };
+        }
+        return rest;
+      }
+      return m;
+    });
+    store
+      .set({
+        [key]: {
+          view: currentView === "settings" ? prevViewBeforeSettings || "home" : currentView,
+          chatHistory: safeHistory,
+          activeWordCtx,
+          explicitQuote,
+          savedAt: Date.now(),
+        },
+      })
+      .catch(() => {});
+  }, 120);
+}
+
+async function restoreTabSession() {
+  if (boundTabId == null) return;
+  const store = sessionStorageArea();
+  if (!store) return;
+  const key = `rfTabSession_${boundTabId}`;
+  try {
+    const data = await store.get(key);
+    const saved = data?.[key];
+    if (!saved) return;
+    if (Array.isArray(saved.chatHistory)) chatHistory = saved.chatHistory;
+    if (saved.activeWordCtx) activeWordCtx = saved.activeWordCtx;
+    if (saved.explicitQuote) explicitQuote = saved.explicitQuote;
+    renderSelectedCtx();
+    renderChat();
+    if (saved.view === "chat" && chatHistory.length > 0) {
+      setView("chat");
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
 
 const STREAM_RESET = "\u0000RF_RESET\u0000";
 const QUICK_GLOSS_PROMPT =
@@ -29,9 +104,11 @@ let currentSummary = null;
 let currentView = "home"; // "home" | "chat" | "settings"
 let prevViewBeforeSettings = "home";
 
-let chatHistory = []; // [{ role: 'user'|'assistant'|'lookup'|'divider', ... }]
+let chatHistory = []; // [{ role: 'user'|'assistant'|'lookup'|'divider'|'card_run', ... }]
 let chatPort = null;
 let chatStreaming = false;
+/** 上一条仍在运行时的待发送队列（FIFO），等当前条结束后自动依次执行 */
+let chatQueue = [];
 let lookupPort = null;
 let lookupSeq = 0;
 /** 当前对话聚焦的已查词（由上方速查卡片展示，不再在底部引用框重复显示） */
@@ -81,13 +158,53 @@ function speakText(text) {
   }
 }
 
-/** 轻量 Markdown 渲染：支持加粗、行内代码、无序列表与分段，让全屏对话清晰易读 */
+/** 抹掉流式输出时行尾尚未闭合的孤立 ==，避免渲染时闪烁（与网站 markdown-inline.ts 同步） */
+function stripUnclosedSpine(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => {
+      const count = (line.match(/==/g) || []).length;
+      if (count % 2 === 0) return line;
+      const last = line.lastIndexOf("==");
+      return line.slice(0, last) + line.slice(last + 2);
+    })
+    .join("\n");
+}
+
+/** 轻量 Markdown 渲染：支持句子地图 ==成分：原文==（绿色下划线+下方标签）、加粗、行内代码、无序列表与分段 */
 function renderMd(raw) {
-  const inline = (s) =>
-    esc(s)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  const lines = String(raw || "").split(/\r?\n/);
+  const inline = (s) => {
+    const out = [];
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|==[^=]+==)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      if (m.index > last) out.push(esc(s.slice(last, m.index)));
+      const t = m[0];
+      if (t.startsWith("==")) {
+        const inner = t.slice(2, -2);
+        const roleMatch = inner.match(/^([^：:\n]+)[：:](.+)$/);
+        if (roleMatch) {
+          const role = roleMatch[1].trim();
+          const spine = roleMatch[2];
+          out.push(
+            `<span class="rf-md-spine-wrap"><span class="rf-md-spine">${esc(spine)}</span><span class="rf-md-role">${esc(role)}</span></span>`,
+          );
+        } else {
+          out.push(`<span class="rf-md-spine">${esc(inner)}</span>`);
+        }
+      } else if (t.startsWith("**")) {
+        out.push(`<strong>${esc(t.slice(2, -2))}</strong>`);
+      } else {
+        out.push(`<code>${esc(t.slice(1, -1))}</code>`);
+      }
+      last = m.index + t.length;
+    }
+    if (last < s.length) out.push(esc(s.slice(last)));
+    return out.join("");
+  };
+
+  const lines = stripUnclosedSpine(raw).split(/\r?\n/);
   const out = [];
   let inList = false;
   for (const line of lines) {
@@ -119,6 +236,7 @@ function setView(view) {
   $("chat-box").hidden = view === "settings";
   $("toggle-view-btn").textContent = view === "chat" ? "首页 ↙" : "对话 ↗";
   closeSlashMenu();
+  if (view !== "settings") persistTabSession();
 }
 
 function renderSelectedCtx() {
@@ -506,6 +624,18 @@ function renderChat() {
           <div class="lk-foot"><span>${footText}</span></div>
         </div>`;
       }
+      if (m.status === "queued") {
+        return `<div class="msg-ai"><p style="color:var(--ink-3);font-size:12.5px;">排队中，等待上一条回答完成…</p></div>`;
+      }
+      if (m.status === "error") {
+        const retryBtn = m.reqMeta
+          ? `<button class="card-run-btn" type="button" data-act="retry-chat" data-idx="${idx}">重试</button>`
+          : "";
+        return `<div class="msg-ai-err">
+          <span>${esc(m.errorText || "请求超时或连接中断")}</span>
+          ${retryBtn}
+        </div>`;
+      }
       const { body: aiMain, suggestion } = splitCardSuggestion(m.content || "");
       const activeLk = latestActiveLookup();
       const aiSuggestHtml =
@@ -515,12 +645,12 @@ function renderChat() {
               <button class="card-suggest-btn" type="button" data-act="make-active-card">做成卡片</button>
             </div>`
           : "";
-      return `<div class="msg-ai">${
-        aiMain ? renderMd(aiMain) : `<p style="color:var(--ink-3);">AI 老师思考中…</p>`
-      }${aiSuggestHtml}</div>`;
+      const fallback = m.status === "streaming" ? `<p style="color:var(--ink-3);">AI 老师思考中…</p>` : "";
+      return `<div class="msg-ai">${aiMain ? renderMd(aiMain) : fallback}${aiSuggestHtml}</div>`;
     })
     .join("");
   stream.scrollTop = stream.scrollHeight;
+  persistTabSession();
 }
 
 function abortLookupPort() {
@@ -559,10 +689,17 @@ function resetChat() {
   abortLookupPort();
   lookupSeq++;
   chatStreaming = false;
+  chatQueue = [];
   $("chat-send").disabled = false;
   chatHistory = [];
+  activeWordCtx = null;
+  explicitQuote = null;
+  renderSelectedCtx();
   $("chat-hint").hidden = true;
   renderChat();
+  if (boundTabId != null) {
+    sessionStorageArea()?.remove?.(`rfTabSession_${boundTabId}`)?.catch?.(() => {});
+  }
 }
 
 /** 方案 B：侧边栏打开时选中短词/短语，直接在对话区展示词典 + 一句话 AI 语境释义，同时保留底部引用框便于追问 */
@@ -719,36 +856,15 @@ async function runSidePanelLookup(sel) {
   });
 }
 
-async function sendPageChat(questionText) {
-  const q = String(questionText || "").trim();
-  if (!q || chatStreaming) return;
-  if (!currentState?.config?.token) {
-    $("chat-hint").hidden = false;
-    $("chat-hint").textContent = "请先在「设置」里填好插件 Token";
-    return;
-  }
-  // 用户直接发「做成卡片 / 制卡」时，按网站同款交互直接发起制卡
-  if (/^(?:帮我|请|把这个|把这词)?\s*(?:做成?卡片|制卡|做张卡)[。！!]?$/.test(q)) {
-    $("chat-input").value = "";
-    const activeLk = latestActiveLookup();
-    if (!activeLk) {
-      $("chat-hint").hidden = false;
-      $("chat-hint").textContent = "请先在左侧网页划选一个词或短语，再发起制卡";
-      return;
-    }
-    $("chat-hint").hidden = true;
-    void triggerSidePanelMakeCard(activeLk);
-    return;
-  }
-  // 发起提问自动切入全屏沉浸对话视图（对标混元图 2）
-  if (currentView !== "chat") setView("chat");
-  $("chat-hint").hidden = true;
-  $("chat-input").value = "";
-  $("chat-send").classList.remove("ready");
+/** 按时间线提取某条 aiTurn 之前的有效历史（自动跳过失败/排队中的轮次，避免污染上下文） */
+function buildHistoryBeforeTurn(aiTurn) {
+  const endIdx = chatHistory.indexOf(aiTurn);
+  const sliceEnd = endIdx >= 0 ? endIdx : chatHistory.length;
+  // 去掉紧挨在 aiTurn 前面的那条对应 user 消息（它会在 question 里发送）
+  const beforeUserEnd = sliceEnd > 0 && chatHistory[sliceEnd - 1]?.role === "user" ? sliceEnd - 1 : sliceEnd;
 
-  // 上下文智能隔离：只带「最新查词之后」的完整对话 + 一句「本页此前查过的词」极简摘要（既省 token 又不丢跨词对比能力）
   let topicStart = 0;
-  for (let i = chatHistory.length - 1; i >= 0; i--) {
+  for (let i = beforeUserEnd - 1; i >= 0; i--) {
     if (chatHistory[i].role === "divider" || chatHistory[i].role === "lookup") {
       topicStart = i;
       break;
@@ -765,14 +881,162 @@ async function sendPageChat(questionText) {
     const shortGloss = (item.aiText || item.dictTrans || "").replace(/\s+/g, " ").trim().slice(0, 36);
     earlierWords.push(shortGloss ? `${item.word}（${shortGloss}）` : item.word);
   }
-  const recentTurns = chatHistory
-    .slice(topicStart)
-    .filter((m) => m.role !== "divider" && m.content)
-    .slice(-8)
-    .map((m) => ({ role: m.role === "lookup" ? "assistant" : m.role, content: m.content }));
-  const historyForReq = earlierWords.length
-    ? [{ role: "assistant", content: `本页此前查过的词：${earlierWords.slice(-8).join("；")}` }, ...recentTurns]
-    : recentTurns;
+
+  const recentTurns = [];
+  for (let i = topicStart; i < beforeUserEnd; i++) {
+    const m = chatHistory[i];
+    if (m.role === "divider" || m.role === "card_run" || !m.content) continue;
+    if (m.role === "assistant" && (m.status === "error" || m.status === "queued" || m.status === "streaming")) {
+      // 跳过失败/未完成的回复，同时弹出它前面孤立的 user 提问
+      if (recentTurns.length && recentTurns[recentTurns.length - 1].role === "user") {
+        recentTurns.pop();
+      }
+      continue;
+    }
+    recentTurns.push({ role: m.role === "lookup" ? "assistant" : m.role, content: m.content });
+  }
+  const trimmed = recentTurns.slice(-8);
+  return earlierWords.length
+    ? [{ role: "assistant", content: `本页此前查过的词：${earlierWords.slice(-8).join("；")}` }, ...trimmed]
+    : trimmed;
+}
+
+function drainChatQueue() {
+  if (chatStreaming) return;
+  while (chatQueue.length > 0) {
+    const next = chatQueue.shift();
+    if (next && chatHistory.includes(next) && next.status === "queued") {
+      void runChatTurn(next);
+      return;
+    }
+  }
+}
+
+async function runChatTurn(aiTurn) {
+  if (!aiTurn?.reqMeta) return;
+  chatStreaming = true;
+  aiTurn.status = "streaming";
+  aiTurn.errorText = "";
+  renderChat();
+
+  const historyForReq = buildHistoryBeforeTurn(aiTurn);
+  const { effectiveQuestion, reqSelectedWord, reqSelectedSentence } = aiTurn.reqMeta;
+
+  let page = { url: currentSummary?.tab?.url || "", title: currentSummary?.tab?.title || "", text: "" };
+  try {
+    const extracted = await send({ type: "rf:getPageText", tabId: boundTabId ?? currentSummary?.tab?.id });
+    if (extracted && typeof extracted.text === "string") page = extracted;
+  } catch {
+    /* 提取失败仍按标题与选中内容问答 */
+  }
+
+  // 若等待页面提取期间会话被清空，直接退出
+  if (!chatHistory.includes(aiTurn)) {
+    chatStreaming = false;
+    drainChatQueue();
+    return;
+  }
+
+  const port = chrome.runtime.connect({ name: "rf:pageChatStream" });
+  chatPort = port;
+  let finished = false;
+
+  const finishTurn = (nextStatus, errMsg = "") => {
+    if (finished) return;
+    finished = true;
+    if (chatPort === port) chatPort = null;
+    chatStreaming = false;
+    if (nextStatus === "done") {
+      aiTurn.status = aiTurn.content.trim() ? "done" : "error";
+      if (aiTurn.status === "error") aiTurn.errorText = "未收到 AI 回复，请重试";
+    } else {
+      aiTurn.status = "error";
+      aiTurn.errorText = errMsg || "请求超时或连接中断";
+    }
+    renderChat();
+    try {
+      port.disconnect();
+    } catch {
+      /* 忽略 */
+    }
+    drainChatQueue();
+  };
+
+  port.onMessage.addListener((msg) => {
+    if (msg.chunk) {
+      aiTurn.content += msg.chunk;
+      renderChat();
+    } else if (msg.error) {
+      finishTurn("error", `提问失败：${msg.error}`);
+    } else if (msg.done) {
+      finishTurn("done");
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (!finished) {
+      if (aiTurn.content.trim()) finishTurn("done");
+      else finishTurn("error", "请求超时或连接中断");
+    }
+  });
+
+  port.postMessage({
+    type: "start",
+    body: {
+      url: page.url,
+      title: page.title,
+      pageText: page.text,
+      selectedWord: reqSelectedWord,
+      selectedSentence: reqSelectedSentence,
+      question: effectiveQuestion,
+      history: historyForReq,
+    },
+  });
+}
+
+function isCardIntentMessage(q) {
+  if (!q || q.length > 22) return false;
+  if (/(?:制卡|建卡|做成?一?张?卡片|做一?张?卡|建一?张?卡)/.test(q)) return true;
+  // 若上一轮 AI 刚聊到建卡/制卡，用户说「建一下 / 就这样建 / 好的建吧」也直接触发真实制卡
+  if (/(?:建一下|这样建|建吧|做吧)/.test(q)) {
+    for (let i = chatHistory.length - 1; i >= 0; i--) {
+      const m = chatHistory[i];
+      if (m.role === "assistant" && m.content) {
+        return /卡/.test(m.content);
+      }
+      if (m.role === "divider" || m.role === "lookup") break;
+    }
+  }
+  return false;
+}
+
+async function sendPageChat(questionText) {
+  const q = String(questionText || "").trim();
+  if (!q) return;
+  if (!currentState?.config?.token) {
+    $("chat-hint").hidden = false;
+    $("chat-hint").textContent = "请先在「设置」里填好插件 Token";
+    return;
+  }
+  // 用户自然表达「做成卡片 / 制卡 / 建卡 / 帮我建一下」时，直接触发真实制卡流程，绝不让大模型口头假装建卡
+  if (isCardIntentMessage(q)) {
+    $("chat-input").value = "";
+    $("chat-send").classList.remove("ready");
+    const activeLk = latestActiveLookup();
+    if (!activeLk) {
+      $("chat-hint").hidden = false;
+      $("chat-hint").textContent = "请先在左侧网页划选一个词或短语，再发起制卡";
+      return;
+    }
+    $("chat-hint").hidden = true;
+    void triggerSidePanelMakeCard(activeLk);
+    return;
+  }
+  // 发起提问自动切入全屏沉浸对话视图（对标混元图 2）
+  if (currentView !== "chat") setView("chat");
+  $("chat-hint").hidden = true;
+  $("chat-input").value = "";
+  $("chat-send").classList.remove("ready");
 
   // 解析本轮提问对应的上下文（显式引用优先，发送后自动清空显式引用；未显式引用时静默沿用当前速查词）
   const quoteForSend = explicitQuote;
@@ -791,75 +1055,33 @@ async function sendPageChat(questionText) {
       : activeWordCtx?.sentence || "";
 
   chatHistory.push({ role: "user", content: q });
-  const aiTurn = { role: "assistant", content: "" };
+  const aiTurn = {
+    role: "assistant",
+    content: "",
+    status: chatStreaming ? "queued" : "streaming",
+    errorText: "",
+    reqMeta: { effectiveQuestion, reqSelectedWord, reqSelectedSentence },
+  };
   chatHistory.push(aiTurn);
-  chatStreaming = true;
-  $("chat-send").disabled = true;
   renderChat();
 
-  let page = { url: currentSummary?.tab?.url || "", title: currentSummary?.tab?.title || "", text: "" };
-  try {
-    const extracted = await send({ type: "rf:getPageText", tabId: currentSummary?.tab?.id });
-    if (extracted && typeof extracted.text === "string") page = extracted;
-  } catch {
-    /* 提取失败仍按标题与选中内容问答 */
+  if (chatStreaming) {
+    chatQueue.push(aiTurn);
+  } else {
+    void runChatTurn(aiTurn);
   }
-
-  const port = chrome.runtime.connect({ name: "rf:pageChatStream" });
-  chatPort = port;
-
-  port.onMessage.addListener((msg) => {
-    if (msg.chunk) {
-      aiTurn.content += msg.chunk;
-      renderChat();
-    } else if (msg.error) {
-      aiTurn.content = aiTurn.content || `提问失败：${msg.error}`;
-      chatStreaming = false;
-      $("chat-send").disabled = false;
-      renderChat();
-      try {
-        port.disconnect();
-      } catch {
-        /* 忽略 */
-      }
-    } else if (msg.done) {
-      chatStreaming = false;
-      $("chat-send").disabled = false;
-      renderChat();
-      try {
-        port.disconnect();
-      } catch {
-        /* 忽略 */
-      }
-    }
-  });
-
-  port.onDisconnect.addListener(() => {
-    if (chatPort === port) chatPort = null;
-    if (chatStreaming) {
-      chatStreaming = false;
-      $("chat-send").disabled = false;
-      renderChat();
-    }
-  });
-
-  port.postMessage({
-    type: "start",
-    body: {
-      url: page.url,
-      title: page.title,
-      pageText: page.text,
-      selectedWord: reqSelectedWord,
-      selectedSentence: reqSelectedSentence,
-      question: effectiveQuestion,
-      history: historyForReq,
-    },
-  });
 }
 
 async function refreshTab() {
   try {
-    const summary = await send({ type: "rf:getTabSummary" });
+    const summary = await send({
+      type: "rf:getTabSummary",
+      ...(boundTabId != null ? { tabId: boundTabId } : {}),
+    });
+    if (boundTabId == null && summary?.tab?.id != null) {
+      boundTabId = summary.tab.id;
+      connectPresencePort();
+    }
     renderSummary(summary);
   } catch {
     renderSummary(null);
@@ -909,7 +1131,11 @@ async function consumePendingHandoff() {
   try {
     const data = await chrome.storage.local.get({ pendingSidePanelHandoff: null });
     const h = data?.pendingSidePanelHandoff;
-    if (h && Date.now() - Number(h.at || 0) < 15_000) {
+    if (
+      h &&
+      Date.now() - Number(h.at || 0) < 15_000 &&
+      (h.tabId == null || boundTabId == null || h.tabId === boundTabId)
+    ) {
       await chrome.storage.local.remove("pendingSidePanelHandoff");
       applySidePanelHandoff(h);
     }
@@ -923,6 +1149,7 @@ async function loadAll() {
     const state = await send({ type: "rf:getState" });
     renderState(state);
     await refreshTab();
+    await restoreTabSession();
     await consumePendingHandoff();
   } catch (err) {
     $("status-dot").classList.add("err");
@@ -1130,6 +1357,21 @@ $("chat-stream").addEventListener("click", async (e) => {
     await send({ type: "rf:openReadflow", url: `${base}/words?status=pending` });
     return;
   }
+  if (btn.dataset.act === "retry-chat") {
+    const idx = Number(btn.dataset.idx);
+    const aiTurn = chatHistory[idx];
+    if (!aiTurn || aiTurn.role !== "assistant" || !aiTurn.reqMeta) return;
+    aiTurn.content = "";
+    aiTurn.errorText = "";
+    if (chatStreaming) {
+      aiTurn.status = "queued";
+      chatQueue.push(aiTurn);
+      renderChat();
+    } else {
+      void runChatTurn(aiTurn);
+    }
+    return;
+  }
   if (btn.dataset.act === "retry-card") {
     const idx = Number(btn.dataset.idx);
     const runBlock = chatHistory[idx];
@@ -1295,26 +1537,18 @@ document.addEventListener("click", (e) => {
   }
 });
 
-/* ---------- 实时监听标签页切换、选区引用与翻译错误 ---------- */
+/* ---------- 实时监听本标签页刷新、选区引用与翻译错误（按 boundTabId 严格隔离，切标签页绝不清空对话） ---------- */
 
-chrome.tabs?.onActivated?.addListener(() => {
-  showMsg("action-msg", "");
-  $("after-import").hidden = true;
-  activeWordCtx = null;
-  explicitQuote = null;
-  hideAiQuotePop();
-  renderSelectedCtx();
-  resetChat();
-  void refreshTab();
-});
-
-chrome.tabs?.onUpdated?.addListener((_tabId, info, tab) => {
-  if (tab.active && (info.status === "complete" || info.url)) {
+chrome.tabs?.onUpdated?.addListener((tabId, info) => {
+  if (boundTabId != null && tabId === boundTabId && (info.status === "complete" || info.url)) {
     void refreshTab();
   }
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  const fromTabId = msg?.tabId ?? msg?.handoff?.tabId ?? sender?.tab?.id ?? null;
+  if (boundTabId != null && fromTabId != null && fromTabId !== boundTabId) return;
+
   if (msg?.type === "rf:pageSummaryUpdated" && msg.summary && currentSummary) {
     currentSummary = {
       ...currentSummary,

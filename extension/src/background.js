@@ -251,13 +251,22 @@ async function importTab({ tabId, force = false } = {}) {
   return { ...data, readUrl: `${config.serverUrl}${data.readPath}`, usedMarkdown: Boolean(markdown) };
 }
 
-/** 配置点击扩展图标直接打开 Chrome Side Panel（P64） */
-function enableSidePanelOnAction() {
+/** 配置「按标签页独立」侧边栏：默认全部关闭，只在用户主动点扩展图标或深挖按钮的那个标签页打开 */
+function configurePerTabSidePanel() {
   if (chrome.sidePanel?.setPanelBehavior) {
-    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  }
+  if (chrome.sidePanel?.setOptions) {
+    chrome.sidePanel.setOptions({ enabled: false }).catch(() => {});
   }
 }
-enableSidePanelOnAction();
+configurePerTabSidePanel();
+
+chrome.action?.onClicked?.addListener((tab) => {
+  if (tab?.id == null || !chrome.sidePanel?.open) return;
+  chrome.sidePanel.setOptions({ tabId: tab.id, path: "src/sidepanel.html", enabled: true }).catch(() => {});
+  chrome.sidePanel.open({ tabId: tab.id }).catch(() => {});
+});
 
 async function sendToTab(tabId, msg) {
   try {
@@ -314,8 +323,15 @@ async function getTabSummary({ tabId } = {}) {
   };
 }
 
-/** P66：实时追踪 Chrome Side Panel 是否处于打开状态（靠侧边栏的长连接计数） */
-let sidePanelPortCount = 0;
+/** P66：按标签页实时追踪 Chrome Side Panel 是否处于打开状态（tabId -> 连接数） */
+const openSidePanelTabCounts = new Map();
+
+/** 标签页关闭时清理该页的临时对话缓存，避免残留 */
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  openSidePanelTabCounts.delete(tabId);
+  const store = chrome.storage?.session || chrome.storage?.local;
+  store?.remove?.(`rfTabSession_${tabId}`)?.catch?.(() => {});
+});
 
 /** 正在轮询中的制卡任务（按 contextId 去重） */
 const cardPollers = new Set();
@@ -362,6 +378,7 @@ function startCardPolling(contextId, word, tabId) {
           await broadcastCardStatus(
             {
               type: "rf:cardStatusUpdated",
+              tabId: tabId ?? null,
               contextId,
               word: word || "",
               status,
@@ -381,7 +398,7 @@ function startCardPolling(contextId, word, tabId) {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  enableSidePanelOnAction();
+  configurePerTabSidePanel();
   await setConfig({});
 });
 
@@ -389,17 +406,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // Chrome MV3 硬性要求：chrome.sidePanel.open() 必须在用户手势触发的同步调用栈里执行，
   // 绝不能在任何 await 之后调用，否则会报 "may only be called in response to a user gesture"。
   if (msg?.type === "rf:openSidePanel") {
-    const winId = _sender?.tab?.windowId;
-    const handoff = msg.handoff || null;
+    const tabId = _sender?.tab?.id;
+    const handoff = msg.handoff ? { ...msg.handoff, tabId } : null;
     if (handoff) {
       chrome.storage.local.set({ pendingSidePanelHandoff: { ...handoff, at: Date.now() } }).catch(() => {});
     }
-    if (chrome.sidePanel?.open && winId != null) {
+    if (chrome.sidePanel?.open && tabId != null) {
+      chrome.sidePanel.setOptions({ tabId, path: "src/sidepanel.html", enabled: true }).catch(() => {});
       chrome.sidePanel
-        .open({ windowId: winId })
+        .open({ tabId })
         .then(() => {
           if (handoff) {
-            // 若侧边栏本来就开着，直接即时推送；若刚打开，sidepanel.js 启动后会读 storage 消费
             chrome.runtime.sendMessage({ type: "rf:sidePanelHandoff", handoff }, () => {
               void chrome.runtime.lastError;
             });
@@ -411,7 +428,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         });
       return true;
     }
-    sendResponse({ ok: false, error: "当前浏览器不支持 Side Panel 或无法定位窗口" });
+    sendResponse({ ok: false, error: "当前浏览器不支持 Side Panel 或无法定位标签页" });
     return false;
   }
 
@@ -507,24 +524,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { ok: false, error: "当前浏览器不支持 Side Panel" };
       }
       case "rf:isSidePanelOpen": {
-        // 优先用 Chrome 116+ 原生 getContexts 向浏览器内核实时查询（完全免疫 MV3 Service Worker 休眠重启）
+        const tabId = msg.tabId ?? _sender?.tab?.id ?? null;
+        if (tabId == null) return { open: false };
+        // 严格按当前 tabId 查询，确保「页面 A 开着侧边栏，页面 C 没开」时互不干扰
         if (typeof chrome.runtime.getContexts === "function") {
           try {
-            const tab = await targetTab(msg.tabId);
-            const filter = {
+            const contexts = await chrome.runtime.getContexts({
               contextTypes: ["SIDE_PANEL"],
-              ...(tab?.windowId != null ? { windowIds: [tab.windowId] } : {}),
-            };
-            const contexts = await chrome.runtime.getContexts(filter);
+              tabIds: [tabId],
+            });
             if (Array.isArray(contexts) && contexts.length > 0) return { open: true };
-            // 某些版本 windowIds 过滤可能偏严，再做一次不带 windowIds 的兜底检查
-            const all = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] });
-            return { open: Array.isArray(all) && all.length > 0 };
+            return { open: (openSidePanelTabCounts.get(tabId) || 0) > 0 };
           } catch {
-            /* 回退到端口计数 */
+            /* 回退到按标签页端口计数 */
           }
         }
-        return { open: sidePanelPortCount > 0 };
+        return { open: (openSidePanelTabCounts.get(tabId) || 0) > 0 };
       }
       case "rf:translate":
         return apiRequest({ path: "/api/extension/translate", method: "POST", body: msg.body || {} }, 2);
@@ -563,11 +578,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
  * 避免用户切到别的词后旧请求还在烧 token。
  */
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === "rf:sidepanelPresence") {
-    sidePanelPortCount++;
-    port.onDisconnect.addListener(() => {
-      sidePanelPortCount = Math.max(0, sidePanelPortCount - 1);
-    });
+  if (port.name === "rf:sidepanelPresence" || port.name.startsWith("rf:sidepanelPresence:")) {
+    const rawId = port.name.includes(":") ? Number(port.name.split(":")[2]) : NaN;
+    const tabId = Number.isFinite(rawId) ? rawId : null;
+    if (tabId != null) {
+      openSidePanelTabCounts.set(tabId, (openSidePanelTabCounts.get(tabId) || 0) + 1);
+      port.onDisconnect.addListener(() => {
+        const next = Math.max(0, (openSidePanelTabCounts.get(tabId) || 1) - 1);
+        if (next === 0) openSidePanelTabCounts.delete(tabId);
+        else openSidePanelTabCounts.set(tabId, next);
+      });
+    }
     return;
   }
   if (port.name !== "rf:explainStream" && port.name !== "rf:pageChatStream") return;

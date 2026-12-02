@@ -544,6 +544,42 @@
         border-radius: 4px;
       }
       .msg-ai strong { font-weight: 600; color: #1b241b; }
+      /* P15 同款句子地图：绿色下划线 + 正下方成分小标签 */
+      .rf-md-spine-wrap {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        vertical-align: text-bottom;
+        margin: 0 1px;
+      }
+      .rf-md-spine {
+        text-decoration-line: underline;
+        text-decoration-color: var(--green);
+        text-decoration-thickness: 2px;
+        text-underline-offset: 3px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .rf-md-role {
+        font-size: 0.68em;
+        line-height: 1.1;
+        color: var(--ink-3);
+        margin-top: 2px;
+        white-space: nowrap;
+      }
+      .msg-ai-err {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 11px;
+        border-radius: 10px;
+        background: var(--red-soft);
+        border: 1px solid #f3c6c6;
+        color: var(--red);
+        font-size: 12px;
+      }
 
       /* 侧边栏内嵌速查区（无外框，直接融在白底里） */
       .msg-lookup {
