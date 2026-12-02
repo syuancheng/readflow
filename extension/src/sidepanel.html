@@ -628,6 +628,27 @@
         flex-shrink: 0;
       }
       .lk-speak:hover { background: var(--green-soft); color: var(--green-deep); border-color: var(--green-border); }
+      .lk-head-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .lk-stop {
+        border: 1px solid var(--line);
+        background: #ffffff;
+        color: var(--ink-2);
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border-radius: 50%;
+        cursor: pointer;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .lk-stop:hover { background: var(--red-soft); border-color: #f3c6c6; color: var(--red); }
       .lk-cancel {
         border: 0;
         background: transparent;
@@ -641,6 +662,51 @@
       }
       .lk-cancel:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
       .lk-cancel:disabled { opacity: 0.45; cursor: default; }
+      .lk-queued {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        background: var(--subtle);
+        border: 1px dashed var(--line);
+        font-size: 12.5px;
+        color: var(--ink);
+      }
+      .lk-queued-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .lk-queued-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--ink-3);
+        opacity: 0.55;
+        flex-shrink: 0;
+      }
+      .lk-queued-word {
+        font-weight: 500;
+        color: var(--ink-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lk-queued-x {
+        border: 0;
+        background: transparent;
+        color: var(--ink-3);
+        font-size: 15px;
+        line-height: 1;
+        padding: 0 3px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .lk-queued-x:hover { color: var(--red); }
       .lk-dict {
         margin-top: 5px;
         font-size: 13px;
@@ -674,29 +740,51 @@
 
       /* 老师建议制卡的轻量内联条 & 对话内制卡进度状态块（对齐网站 Reader.tsx） */
       .card-suggest {
-        margin-top: 8px;
-        display: inline-flex;
-        align-items: center;
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
         gap: 8px;
-        padding: 5px 10px;
-        border-radius: 10px;
+        padding: 9px 12px;
+        border-radius: 12px;
         background: var(--green-soft);
         border: 1px solid var(--green-border);
-        font-size: 12px;
+        font-size: 12.5px;
+        line-height: 1.5;
         color: var(--ink-2);
+      }
+      .card-suggest-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
       .card-suggest-btn {
         border: 0;
         background: var(--accent);
         color: #fff;
         border-radius: 999px;
-        padding: 2px 9px;
+        padding: 4px 12px;
         font: inherit;
-        font-size: 11px;
+        font-size: 11.5px;
         font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
         cursor: pointer;
       }
       .card-suggest-btn:hover { background: var(--accent-hover); }
+      .card-suggest-skip {
+        border: 1px solid var(--green-border);
+        background: #ffffff;
+        color: var(--ink-2);
+        border-radius: 999px;
+        padding: 3px 12px;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+      .card-suggest-skip:hover { background: var(--subtle); color: var(--ink); }
       .card-run {
         align-self: stretch;
         display: flex;

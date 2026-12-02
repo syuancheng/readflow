@@ -107,6 +107,7 @@ export default function WordList({
   articles,
   cardsEnabled = false,
   initialStatus,
+  initialArticle,
   focusWordId,
   pushedNotice,
 }: {
@@ -116,6 +117,8 @@ export default function WordList({
   cardsEnabled?: boolean;
   /** URL ?status=pending 直接打开待推送 */
   initialStatus?: string;
+  /** URL ?url=... / ?textId=... 默认选中对应来源文章 */
+  initialArticle?: string;
   /** 刚把待推送的卡推完（URL ?pushed=）：在页面上方显示一行结果 */
   pushedNotice?: { done: number; audioMissing: number };
   /** URL ?word= 直接展开这个词 */
@@ -134,7 +137,9 @@ export default function WordList({
       if (n !== null) setPendingTotal(n);
     });
   }, [cardsEnabled]);
-  const [article, setArticle] = useState<string>("");
+  const [article, setArticle] = useState<string>(() =>
+    initialArticle && articles.some((a) => a.key === initialArticle) ? initialArticle : "",
+  );
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("recent");
   const [selected, setSelected] = useState<Set<string>>(new Set());

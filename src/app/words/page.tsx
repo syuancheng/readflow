@@ -8,6 +8,7 @@ import { sentenceAround } from "@/lib/split";
 import WordList, { type WordRow } from "@/components/WordList";
 import { latestArticle, contextsOfArticle, articleOptions, exportBadges, snippetAround } from "@/lib/word-library";
 import { inlineGloss, shortGloss } from "@/lib/gloss";
+import { stripHash } from "@/lib/web-anchor";
 import { cardsEnabled } from "@/lib/cards/flags";
 import { siteCardsSettings } from "@/lib/cards/store";
 
@@ -47,7 +48,7 @@ function fullSentence(c: {
 export default async function WordsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; word?: string; pushed?: string; missing?: string }>;
+  searchParams: Promise<{ status?: string; word?: string; pushed?: string; missing?: string; url?: string; textId?: string }>;
 }) {
   const sp = await searchParams;
   const user = await currentUser();
@@ -153,6 +154,21 @@ export default async function WordsPage({
   const words = items.map((i) => i.row);
   const articles = articleOptions(items.map((i) => ({ article: i.article, lastAt: i.row.lastAt })));
 
+  // 支持从插件点「我的词库 ↗」带当前网页 URL 进来，默认选中该文章（没查过词时自动回退全部文章）
+  let initialArticle = "";
+  if (sp.textId && articles.some((a) => a.key === sp.textId)) {
+    initialArticle = sp.textId;
+  } else if (sp.url?.trim()) {
+    const target = stripHash(sp.url.trim());
+    const matched = words.find(
+      (w) =>
+        w.articleKey &&
+        articles.some((a) => a.key === w.articleKey) &&
+        w.contexts.some((c) => c.sourceUrl && stripHash(c.sourceUrl.trim()) === target),
+    );
+    if (matched?.articleKey) initialArticle = matched.articleKey;
+  }
+
   return (
     <div className="rf-container rf-page">
       {/* 页面标题由顶部导航高亮表达，这里只留一句说明（不重复写「我的词库」） */}
@@ -160,12 +176,13 @@ export default async function WordsPage({
 
       <WordList
         // 推送完成后用 router.replace 带新参数回到这里：key 变了就重新挂载，词的导出状态才是最新的
-        key={`${sp.status ?? ""}|${sp.pushed ?? ""}`}
+        key={`${sp.status ?? ""}|${sp.pushed ?? ""}|${initialArticle}`}
         pushedNotice={Number(sp.pushed) > 0 ? { done: Number(sp.pushed), audioMissing: Math.max(0, Number(sp.missing) || 0) } : undefined}
         words={words}
         articles={articles}
         cardsEnabled={cardsEnabled(siteCardsSettings())}
         initialStatus={sp.status}
+        initialArticle={initialArticle}
         focusWordId={sp.word}
       />
     </div>

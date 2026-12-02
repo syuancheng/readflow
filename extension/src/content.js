@@ -1529,6 +1529,16 @@
     }
   }
 
+  /** 英文拖选防半截词：若开头/结尾刚好切在英文字母中间，自动向外吸附到完整单词边界 */
+  function snapWordBoundaries(norm, start, end) {
+    let s = start;
+    let e = end;
+    const isAlpha = (ch) => /[A-Za-z]/.test(ch || "");
+    while (s > 0 && isAlpha(norm[s - 1]) && isAlpha(norm[s])) s--;
+    while (e < norm.length && isAlpha(norm[e - 1]) && isAlpha(norm[e])) e++;
+    return { start: s, end: e, quote: norm.slice(s, e) };
+  }
+
   /** 点词 / 划词：算坐标 → 自动记录 → 渲染 → 需要时自动讲解 */
   async function lookupSelection({ word, range, node, source }) {
     const block = blockOf(node);
@@ -1547,7 +1557,13 @@
       start = norm.indexOf(quote, Math.max(0, ns - 1));
       if (start < 0) start = norm.indexOf(quote);
     }
-    const end = start >= 0 ? start + quote.length : -1;
+    let end = start >= 0 ? start + quote.length : -1;
+    if (start >= 0 && end > start && norm.slice(start, end) === quote) {
+      const snapped = snapWordBoundaries(norm, start, end);
+      start = snapped.start;
+      end = snapped.end;
+      quote = snapped.quote;
+    }
 
     // 校验不通过就只查词典：宁可少记一条，也不能把划线画错位置
     if (!quote || start < 0 || norm.slice(start, end) !== quote) {
@@ -1761,8 +1777,12 @@
             start = norm.indexOf(quote, Math.max(0, ns - 1));
             if (start < 0) start = norm.indexOf(quote);
           }
-          const end = start >= 0 ? start + quote.length : -1;
+          let end = start >= 0 ? start + quote.length : -1;
           if (quote && start >= 0 && norm.slice(start, end) === quote) {
+            const snapped = snapWordBoundaries(norm, start, end);
+            start = snapped.start;
+            end = snapped.end;
+            quote = snapped.quote;
             const sent = RF.sentenceAround(norm, start, end);
             if (sent) ctxSentence = sent;
             const repeatCount = (repeatMap.get(sent) || 0) + 1;
@@ -1793,9 +1813,10 @@
         if (spOpen) {
           if (panelState) closePanel();
           showSidepanelHintOnce();
-          const wordsInSel = selected.split(/\s+/).filter(Boolean).length;
-          const isShortPhrase = RF.isLookupSelection(selected) && wordsInSel <= 4 && selected.length <= 60;
-          broadcastSelection(selected.slice(0, 1000), ctxSentence, {
+          const finalText = recordBody?.word || selected;
+          const wordsInSel = finalText.split(/\s+/).filter(Boolean).length;
+          const isShortPhrase = RF.isLookupSelection(finalText) && wordsInSel <= 4 && finalText.length <= 60;
+          broadcastSelection(finalText.slice(0, 1000), ctxSentence, {
             autoLookup: isShortPhrase,
             recordBody: isShortPhrase ? recordBody : null,
           });

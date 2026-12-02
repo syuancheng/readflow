@@ -41,21 +41,28 @@ function persistTabSession() {
     const store = sessionStorageArea();
     if (!store) return;
     const key = `rfTabSession_${boundTabId}`;
-    const safeHistory = chatHistory.slice(-40).map((m) => {
-      if (m.role === "lookup") return { ...m, dictLoading: false, aiLoading: false };
-      if (m.role === "assistant") {
-        // 刷新/重启后未完成的流式占位不能永久停留在「思考中」
-        const { reqMeta: _omit, ...rest } = m;
-        void _omit;
-        if (rest.status === "streaming" || rest.status === "queued") {
-          return rest.content
-            ? { ...rest, status: "done" }
-            : { ...rest, status: "error", errorText: "连接已中断" };
+    const safeHistory = chatHistory
+      .filter((m) => !(m.role === "lookup" && m.queued))
+      .slice(-40)
+      .map((m) => {
+        if (m.role === "lookup") {
+          const { sel: _omitSel, ...rest } = m;
+          void _omitSel;
+          return { ...rest, dictLoading: false, aiLoading: false };
         }
-        return rest;
-      }
-      return m;
-    });
+        if (m.role === "assistant") {
+          // 刷新/重启后未完成的流式占位不能永久停留在「思考中」
+          const { reqMeta: _omit, ...rest } = m;
+          void _omit;
+          if (rest.status === "streaming" || rest.status === "queued") {
+            return rest.content
+              ? { ...rest, status: "done" }
+              : { ...rest, status: "error", errorText: "连接已中断" };
+          }
+          return rest;
+        }
+        return m;
+      });
     store
       .set({
         [key]: {
@@ -109,8 +116,12 @@ let chatPort = null;
 let chatStreaming = false;
 /** 上一条仍在运行时的待发送队列（FIFO），等当前条结束后自动依次执行 */
 let chatQueue = [];
+const MAX_LOOKUP_QUEUE = 3;
 let lookupPort = null;
 let lookupSeq = 0;
+let lookupRunning = false;
+let lookupQueue = [];
+let activeLookupEntry = null;
 /** 当前对话聚焦的已查词（由上方速查卡片展示，不再在底部引用框重复显示） */
 let activeWordCtx = null; // { word, sentence, url, title }
 /** 底部显式引用框：仅在「左侧划选长句/段落」或「划选 AI 回答点击引用」时展示 */
@@ -572,9 +583,15 @@ function renderChat() {
         </div>`;
       }
       if (m.role === "lookup") {
+        if (m.queued) {
+          return `<div class="lk-queued">
+            <span class="lk-queued-left"><span class="lk-queued-dot" aria-hidden="true"></span><span class="lk-queued-word">${esc(m.word)}</span></span>
+            <button class="lk-queued-x" type="button" data-act="lk-drop-queue" data-idx="${idx}" aria-label="移除">×</button>
+          </div>`;
+        }
         const ipa = m.phonetic ? `<span class="lk-ipa">/${esc(normalizePhonetic(m.phonetic))}/</span>` : "";
         const dictBlock = m.dictLoading
-          ? `<div class="lk-dict" style="color:var(--ink-3);">查词典中…</div>`
+          ? `<div class="lk-dict" style="color:var(--ink-3);">…</div>`
           : m.dictTrans
             ? `<div class="lk-dict">${esc(m.dictTrans)}</div>`
             : "";
@@ -586,25 +603,35 @@ function renderChat() {
           : cleanAiBody
             ? renderMd(cleanAiBody)
             : m.aiLoading
-              ? `<p style="color:var(--ink-3);">正在生成语境释义…</p>`
+              ? `<p style="color:var(--ink-3);">…</p>`
               : "";
         const aiBlock = aiBody ? `<div class="lk-ai">${aiBody}</div>` : "";
         const suggestBlock =
-          aiSuggest && m.contextId && !m.cancelled && m.cardStatus !== "ready" && m.cardStatus !== "pushed"
+          aiSuggest &&
+          !m.suggestionDismissed &&
+          m.contextId &&
+          !m.cancelled &&
+          m.cardStatus !== "ready" &&
+          m.cardStatus !== "pushed"
             ? `<div class="card-suggest">
                 <span>${esc(aiSuggest)}</span>
-                <button class="card-suggest-btn" type="button" data-act="lk-card" data-idx="${idx}">做成卡片</button>
+                <div class="card-suggest-actions">
+                  <button class="card-suggest-btn" type="button" data-act="lk-card" data-idx="${idx}">做成卡片</button>
+                  <button class="card-suggest-skip" type="button" data-act="dismiss-suggest" data-idx="${idx}">暂时不做</button>
+                </div>
               </div>`
             : "";
         const footText = m.cancelled
           ? "已取消记录"
           : m.contextId
             ? m.cardStatus === "ready" || m.cardStatus === "pushed"
-              ? "✓ 已自动记入词库 · 已制卡"
-              : "✓ 已自动记入词库"
-            : m.dictLoading
-              ? "记录中…"
-              : "仅词典速查";
+              ? "✓ 已记入词库 · 已制卡"
+              : "✓ 已记入词库"
+            : "";
+        const isRunningThis = m === activeLookupEntry && (m.dictLoading || m.aiLoading);
+        const stopBtn = isRunningThis
+          ? `<button class="lk-stop" type="button" data-act="lk-stop" aria-label="停止"><svg viewBox="0 0 12 12" width="8" height="8" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg></button>`
+          : "";
         const cancelBtn =
           m.contextId && !m.cancelled
             ? `<button class="lk-cancel" type="button" data-act="lk-cancel" data-idx="${idx}">取消记录</button>`
@@ -616,12 +643,12 @@ function renderChat() {
               ${ipa}
               <button class="lk-speak" type="button" data-act="lk-speak" data-word="${esc(m.word)}" title="发音" aria-label="发音">${SPEAKER_SVG}</button>
             </div>
-            ${cancelBtn}
+            <div class="lk-head-actions">${stopBtn}${cancelBtn}</div>
           </div>
           ${dictBlock}
           ${aiBlock}
           ${suggestBlock}
-          <div class="lk-foot"><span>${footText}</span></div>
+          ${footText ? `<div class="lk-foot"><span>${footText}</span></div>` : ""}
         </div>`;
       }
       if (m.status === "queued") {
@@ -639,10 +666,13 @@ function renderChat() {
       const { body: aiMain, suggestion } = splitCardSuggestion(m.content || "");
       const activeLk = latestActiveLookup();
       const aiSuggestHtml =
-        suggestion && activeLk
+        suggestion && !m.suggestionDismissed && activeLk
           ? `<div class="card-suggest">
               <span>${esc(suggestion)}</span>
-              <button class="card-suggest-btn" type="button" data-act="make-active-card">做成卡片</button>
+              <div class="card-suggest-actions">
+                <button class="card-suggest-btn" type="button" data-act="make-active-card" data-idx="${idx}">做成卡片</button>
+                <button class="card-suggest-skip" type="button" data-act="dismiss-suggest" data-idx="${idx}">暂时不做</button>
+              </div>
             </div>`
           : "";
       const fallback = m.status === "streaming" ? `<p style="color:var(--ink-3);">AI 老师思考中…</p>` : "";
@@ -688,6 +718,9 @@ function resetChat() {
   }
   abortLookupPort();
   lookupSeq++;
+  lookupRunning = false;
+  lookupQueue = [];
+  activeLookupEntry = null;
   chatStreaming = false;
   chatQueue = [];
   $("chat-send").disabled = false;
@@ -702,101 +735,209 @@ function resetChat() {
   }
 }
 
-/** 方案 B：侧边栏打开时选中短词/短语，直接在对话区展示词典 + 一句话 AI 语境释义，同时保留底部引用框便于追问 */
-async function runSidePanelLookup(sel) {
+function drainLookupQueue() {
+  if (lookupRunning) return;
+  while (lookupQueue.length > 0) {
+    const next = lookupQueue.shift();
+    if (next && chatHistory.includes(next) && next.queued) {
+      next.queued = false;
+      void executeSidePanelLookup(next);
+      return;
+    }
+  }
+}
+
+function stopActiveLookup() {
+  if (!lookupRunning) return;
+  const cur = activeLookupEntry;
+  lookupSeq++;
+  abortLookupPort();
+  lookupRunning = false;
+  activeLookupEntry = null;
+  if (cur) {
+    // 手动停止的词绝不记入生词库；若尚未落库则直接从对话流移除该卡片与它前面的分割线
+    const idx = chatHistory.indexOf(cur);
+    if (idx >= 0) {
+      chatHistory.splice(idx, 1);
+      if (idx > 0 && chatHistory[idx - 1]?.role === "divider") {
+        chatHistory.splice(idx - 1, 1);
+      }
+    }
+  }
+  renderChat();
+  drainLookupQueue();
+}
+
+function dropQueuedLookup(idx) {
+  const entry = chatHistory[idx];
+  if (!entry || entry.role !== "lookup" || !entry.queued) return;
+  lookupQueue = lookupQueue.filter((item) => item !== entry);
+  chatHistory.splice(idx, 1);
+  $("chat-hint").hidden = true;
+  renderChat();
+}
+
+let queueFullHintTimer = null;
+
+/** 方案 2：查词队列（最多 3 个等待；排队期不落库、可随时 × 删除；队列满时轻闪提示并保留已有队列） */
+function enqueueSidePanelLookup(sel) {
   if (!sel?.word || !currentState?.config?.token) return;
   if (currentView !== "chat") setView("chat");
-  abortLookupPort();
-  const seq = ++lookupSeq;
+  const key = sel.word.trim().toLowerCase();
+
+  // 去重：与当前正在查或排队里的词重复则忽略
+  if (lookupRunning && activeLookupEntry?.word?.trim().toLowerCase() === key) return;
+  if (lookupQueue.some((item) => item.word?.trim().toLowerCase() === key)) return;
 
   const entry = {
     role: "lookup",
+    queued: lookupRunning,
+    sel,
     word: sel.word,
     phonetic: "",
     dictTrans: "",
-    dictLoading: true,
+    dictLoading: !lookupRunning,
     aiText: "",
-    aiLoading: true,
+    aiLoading: !lookupRunning,
     aiError: "",
+    stopped: false,
     wordId: "",
     contextId: "",
     cardStatus: "none",
     cancelled: false,
     content: "",
   };
-  if (chatHistory.length > 0) {
-    chatHistory.push({ role: "divider", label: sel.word });
-  }
-  chatHistory.push(entry);
-  renderChat();
 
-  let contextLayers = { sentence: sel.sentence || "", nearContext: [] };
-  let signals = undefined;
-
-  try {
-    if (sel.recordBody) {
-      const res = await send({ type: "rf:record", body: sel.recordBody });
-      if (seq !== lookupSeq) return;
-      const payload = res?.json ?? res;
-      entry.dictLoading = false;
-      if (payload?.quote) {
-        entry.word = payload.quote;
-        entry.phonetic = payload.dict?.entry?.phonetic || "";
-        entry.dictTrans = cleanTranslation(payload.dict?.entry?.translation || "");
-        entry.wordId = payload.wordId || "";
-        entry.contextId = payload.contextId || "";
-        if (entry.contextId) {
-          const cid = entry.contextId;
-          void send({ type: "rf:cardState", contextId: cid })
-            .then((st) => {
-              const nextState = st?.state || st?.status;
-              if (entry.contextId === cid && nextState) {
-                entry.cardStatus = nextState;
-                renderChat();
-              }
-            })
-            .catch(() => {});
-        }
-        if (payload.contextLayers) contextLayers = payload.contextLayers;
-        if (payload.signals) signals = { ...payload.signals, dictHit: Boolean(payload.dict?.entry) };
-        if (payload.wordId && currentSummary) {
-          const gloss = entry.dictTrans.split(/[\n；;]/)[0]?.trim() || payload.gloss || "";
-          const prev = currentSummary.sessionWords || [];
-          currentSummary.sessionWords = [
-            { id: String(payload.wordId), text: entry.word, gloss, recordedAt: Date.now() },
-            ...prev.filter((w) => String(w.id) !== String(payload.wordId)),
-          ];
-          renderWordList();
-        }
-      }
-    } else {
-      const r = await send({
-        type: "rf:api",
-        payload: { path: `/api/extension/dict?word=${encodeURIComponent(sel.word)}` },
-      });
-      if (seq !== lookupSeq) return;
-      entry.dictLoading = false;
-      const d = r?.json?.entry;
-      if (d) {
-        entry.phonetic = d.phonetic || "";
-        entry.dictTrans = cleanTranslation(d.translation || "");
-      }
+  if (lookupRunning) {
+    if (lookupQueue.length >= MAX_LOOKUP_QUEUE) {
+      $("chat-hint").hidden = false;
+      $("chat-hint").textContent = `队列已满 (${MAX_LOOKUP_QUEUE}/${MAX_LOOKUP_QUEUE})`;
+      clearTimeout(queueFullHintTimer);
+      queueFullHintTimer = setTimeout(() => {
+        $("chat-hint").hidden = true;
+      }, 2200);
+      return;
     }
-  } catch (err) {
-    if (seq !== lookupSeq) return;
-    entry.dictLoading = false;
-    entry.aiError = err instanceof Error ? err.message : "查询失败";
-    entry.aiLoading = false;
+    $("chat-hint").hidden = true;
+    chatHistory.push(entry);
+    lookupQueue.push(entry);
     renderChat();
     return;
+  }
+
+  $("chat-hint").hidden = true;
+  chatHistory.push(entry);
+  void executeSidePanelLookup(entry);
+}
+
+/** 仅在「AI 释义完整生成」或「词典释义完整生成」后才真正写入生词库（手动停止绝不入库） */
+async function commitLookupRecord(entry, sel, seq) {
+  if (!sel?.recordBody || entry.contextId || entry.cancelled) return;
+  try {
+    const res = await send({ type: "rf:record", body: sel.recordBody });
+    if (seq !== lookupSeq && !chatHistory.includes(entry)) return;
+    const payload = res?.json ?? res;
+    if (payload?.wordId) {
+      entry.wordId = payload.wordId || "";
+      entry.contextId = payload.contextId || "";
+      if (entry.contextId && entry.aiText.trim()) {
+        void send({
+          type: "rf:gloss",
+          body: { contextId: entry.contextId, turns: [{ text: entry.aiText.trim() }] },
+        }).catch(() => {});
+      }
+      if (entry.contextId) {
+        const cid = entry.contextId;
+        void send({ type: "rf:cardState", contextId: cid })
+          .then((st) => {
+            const nextState = st?.state || st?.status;
+            if (entry.contextId === cid && nextState) {
+              entry.cardStatus = nextState;
+              renderChat();
+            }
+          })
+          .catch(() => {});
+      }
+      renderChat();
+    }
+  } catch {
+    /* 落库失败不打断阅读 */
+  }
+}
+
+/** 真正执行单条速查：先只读查词典 → 流式生成 AI 语境释义 → 完整完成后才落库 */
+async function executeSidePanelLookup(entry) {
+  const sel = entry?.sel;
+  if (!sel?.word || !currentState?.config?.token) return;
+  lookupRunning = true;
+  activeLookupEntry = entry;
+  const seq = ++lookupSeq;
+
+  activeWordCtx = sel;
+  explicitQuote = null;
+  renderSelectedCtx();
+
+  const entryIdx = chatHistory.indexOf(entry);
+  if (entryIdx > 0 && chatHistory[entryIdx - 1]?.role !== "divider") {
+    chatHistory.splice(entryIdx, 0, { role: "divider", label: sel.word });
+  }
+  entry.dictLoading = true;
+  entry.aiLoading = true;
+  entry.aiError = "";
+  entry.stopped = false;
+  renderChat();
+
+  const finishLookup = () => {
+    if (activeLookupEntry === entry) activeLookupEntry = null;
+    lookupRunning = false;
+    renderChat();
+    drainLookupQueue();
+  };
+
+  const contextLayers = { sentence: sel.sentence || "", nearContext: [] };
+
+  // 第 1 步：只读查词典（不写库）
+  try {
+    const r = await send({
+      type: "rf:api",
+      payload: { path: `/api/extension/dict?word=${encodeURIComponent(sel.word)}` },
+    });
+    if (seq !== lookupSeq) return;
+    entry.dictLoading = false;
+    const d = r?.json?.entry;
+    if (d) {
+      entry.phonetic = d.phonetic || "";
+      entry.dictTrans = cleanTranslation(d.translation || "");
+    }
+  } catch {
+    if (seq !== lookupSeq) return;
+    entry.dictLoading = false;
   }
 
   entry.content = [entry.word, entry.dictTrans].filter(Boolean).join(" — ");
   renderChat();
 
+  // 第 2 步：流式生成 AI 语境释义（未完成前不写库；手动停止绝不写库）
   const port = chrome.runtime.connect({ name: "rf:explainStream" });
   lookupPort = port;
-  const ctxId = entry.contextId;
+  let streamEnded = false;
+
+  const endStream = (completedOk) => {
+    if (streamEnded) return;
+    streamEnded = true;
+    if (lookupPort === port) lookupPort = null;
+    try {
+      port.disconnect();
+    } catch {
+      /* 忽略 */
+    }
+    if (seq !== lookupSeq) return;
+    // 只有「AI 完整生成」或「词典释义完整生成」才落库
+    if (completedOk || entry.dictTrans) {
+      void commitLookupRecord(entry, sel, seq);
+    }
+    finishLookup();
+  };
 
   port.onMessage.addListener((msg) => {
     if (seq !== lookupSeq) {
@@ -815,31 +956,22 @@ async function runSidePanelLookup(sel) {
     } else if (msg?.error) {
       entry.aiError = msg.error;
       entry.aiLoading = false;
-      renderChat();
-      try {
-        port.disconnect();
-      } catch {
-        /* 忽略 */
-      }
-      if (lookupPort === port) lookupPort = null;
+      endStream(false);
     } else if (msg?.done) {
       entry.aiLoading = false;
       entry.content = [entry.word, entry.dictTrans, entry.aiText].filter(Boolean).join("\n");
-      renderChat();
-      if (ctxId && entry.aiText.trim()) {
-        void send({ type: "rf:gloss", body: { contextId: ctxId, turns: [{ text: entry.aiText.trim() }] } }).catch(() => {});
-      }
-      try {
-        port.disconnect();
-      } catch {
-        /* 忽略 */
-      }
-      if (lookupPort === port) lookupPort = null;
+      endStream(Boolean(entry.aiText.trim()));
     }
   });
 
   port.onDisconnect.addListener(() => {
-    if (lookupPort === port) lookupPort = null;
+    if (!streamEnded && seq === lookupSeq) {
+      entry.aiLoading = false;
+      if (!entry.aiText.trim() && !entry.aiError) {
+        entry.aiError = "连接已中断";
+      }
+      endStream(false);
+    }
   });
 
   port.postMessage({
@@ -851,7 +983,6 @@ async function runSidePanelLookup(sel) {
       monolingual: false,
       askKind: "auto",
       prompt: QUICK_GLOSS_PROMPT,
-      ...(signals ? { signals } : {}),
     },
   });
 }
@@ -1327,7 +1458,11 @@ $("force-import").addEventListener("click", () => void runImport(true));
 
 $("open-words").addEventListener("click", async () => {
   const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
-  await send({ type: "rf:openReadflow", url: `${base}/words` });
+  const pageUrl = currentSummary?.tab?.url || "";
+  const url = /^https?:/i.test(pageUrl)
+    ? `${base}/words?url=${encodeURIComponent(pageUrl)}`
+    : `${base}/words`;
+  await send({ type: "rf:openReadflow", url });
 });
 $("open-notebook").addEventListener("click", async () => {
   const base = currentState?.config?.serverUrl || "http://127.0.0.1:3000";
@@ -1341,6 +1476,14 @@ $("chat-stream").addEventListener("click", async (e) => {
     speakText(btn.dataset.word || "");
     return;
   }
+  if (btn.dataset.act === "lk-stop") {
+    stopActiveLookup();
+    return;
+  }
+  if (btn.dataset.act === "lk-drop-queue") {
+    dropQueuedLookup(Number(btn.dataset.idx));
+    return;
+  }
   if (btn.dataset.act === "lk-card") {
     const idx = Number(btn.dataset.idx);
     const entry = chatHistory[idx];
@@ -1348,8 +1491,18 @@ $("chat-stream").addEventListener("click", async (e) => {
     return;
   }
   if (btn.dataset.act === "make-active-card") {
+    const idx = Number(btn.dataset.idx);
+    if (Number.isFinite(idx) && chatHistory[idx]) chatHistory[idx].suggestionDismissed = true;
     const activeLk = latestActiveLookup();
     if (activeLk) void triggerSidePanelMakeCard(activeLk);
+    return;
+  }
+  if (btn.dataset.act === "dismiss-suggest") {
+    const idx = Number(btn.dataset.idx);
+    if (Number.isFinite(idx) && chatHistory[idx]) {
+      chatHistory[idx].suggestionDismissed = true;
+      renderChat();
+    }
     return;
   }
   if (btn.dataset.act === "open-cards") {
@@ -1545,7 +1698,19 @@ chrome.tabs?.onUpdated?.addListener((tabId, info) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // 响应 background 的实时存活探针：仅当本侧边栏绑定了目标 tabId 且当前可见时才回 open: true
+  if (msg?.type === "rf:pingSidePanel") {
+    if (
+      document.visibilityState !== "hidden" &&
+      (boundTabId == null || msg.tabId == null || boundTabId === msg.tabId)
+    ) {
+      sendResponse({ open: true, tabId: boundTabId });
+      return false;
+    }
+    return false;
+  }
+
   const fromTabId = msg?.tabId ?? msg?.handoff?.tabId ?? sender?.tab?.id ?? null;
   if (boundTabId != null && fromTabId != null && fromTabId !== boundTabId) return;
 
@@ -1563,11 +1728,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     applySidePanelHandoff(msg.handoff);
   } else if (msg?.type === "rf:selectionContext" && msg.selection?.word) {
     if (msg.selection.autoLookup) {
-      // 短词/短语：上方直接展示「切换至：xxx」与速查卡片，底部不再重复挂引用框
-      activeWordCtx = msg.selection;
-      explicitQuote = null;
-      renderSelectedCtx();
-      void runSidePanelLookup(msg.selection);
+      // 短词/短语：进入查词队列（若无正在执行的词则立刻开始，否则排队等待，绝不强杀正在生成的词）
+      enqueueSidePanelLookup(msg.selection);
     } else {
       // 长句/整段：不自动出速查卡，也不插入「切换至」，直接挂到底部引用框等你提问
       explicitQuote = {

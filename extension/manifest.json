@@ -3,6 +3,12 @@
   "name": "ReadFlow · 网页阅读助手",
   "version": "0.4.0",
   "description": "在侧边栏一键导入网页到 ReadFlow；在任意网页高亮旧词、划词查义收词，并支持翻译与学习双模式。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "activeTab", "scripting", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "background": {
@@ -20,6 +26,12 @@
     }
   ],
   "action": {
-    "default_title": "打开 ReadFlow 侧边栏"
+    "default_title": "打开 ReadFlow 侧边栏",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   }
 }
