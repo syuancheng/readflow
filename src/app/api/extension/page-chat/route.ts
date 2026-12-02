@@ -109,7 +109,8 @@ export async function POST(req: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        for await (const chunk of streamChat(provider, messages, { signal: req.signal })) {
+        // 与网站端 ai.ts 对齐：不设输出长度上限（maxTokens: null），避免句子地图或长回答被截断
+        for await (const chunk of streamChat(provider, messages, { maxTokens: null, signal: req.signal })) {
           controller.enqueue(encoder.encode(chunk));
         }
       } catch (err) {
