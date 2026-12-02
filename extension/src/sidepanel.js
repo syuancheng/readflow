@@ -708,35 +708,6 @@ function hideAiQuotePop() {
   if (pop) pop.hidden = true;
 }
 
-function resetChat() {
-  if (chatPort) {
-    try {
-      chatPort.disconnect();
-    } catch {
-      /* 忽略 */
-    }
-    chatPort = null;
-  }
-  abortLookupPort();
-  lookupSeq++;
-  lookupRunning = false;
-  lookupQueue = [];
-  activeLookupEntry = null;
-  chatStreaming = false;
-  chatQueue = [];
-  $("chat-send").disabled = false;
-  chatHistory = [];
-  activeWordCtx = null;
-  explicitQuote = null;
-  renderSelectedCtx();
-  $("chat-hint").hidden = true;
-  renderQueueTray();
-  renderChat();
-  if (boundTabId != null) {
-    sessionStorageArea()?.remove?.(`rfTabSession_${boundTabId}`)?.catch?.(() => {});
-  }
-}
-
 /* ---------- Google 风格可折叠待处理队列浮卡（统一收纳待查词与待发提问） ---------- */
 
 const QUEUE_ARROW_SVG = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>`;
@@ -1370,10 +1341,6 @@ $("open-settings").addEventListener("click", () => {
 });
 $("settings-back").addEventListener("click", () => setView(prevViewBeforeSettings || "home"));
 $("chat-back").addEventListener("click", () => setView("home"));
-$("chat-new").addEventListener("click", () => {
-  resetChat();
-  $("chat-input").focus();
-});
 $("toggle-view-btn").addEventListener("click", () => {
   setView(currentView === "chat" ? "home" : "chat");
 });
