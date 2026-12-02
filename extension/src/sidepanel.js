@@ -247,6 +247,7 @@ function setView(view) {
   $("chat-box").hidden = view === "settings";
   $("toggle-view-btn").textContent = view === "chat" ? "首页 ↙" : "对话 ↗";
   closeSlashMenu();
+  renderQueueTray();
   if (view !== "settings") persistTabSession();
 }
 
@@ -729,22 +730,63 @@ function resetChat() {
   explicitQuote = null;
   renderSelectedCtx();
   $("chat-hint").hidden = true;
+  renderQueueTray();
   renderChat();
   if (boundTabId != null) {
     sessionStorageArea()?.remove?.(`rfTabSession_${boundTabId}`)?.catch?.(() => {});
   }
 }
 
+/* ---------- Google 风格可折叠待处理队列浮卡（统一收纳待查词与待发提问） ---------- */
+
+const QUEUE_ARROW_SVG = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>`;
+const QUEUE_TRASH_SVG = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.2"/></svg>`;
+
+function renderQueueTray() {
+  const tray = $("queue-tray");
+  const countEl = $("queue-count");
+  const listEl = $("queue-list");
+  if (!tray || !countEl || !listEl) return;
+
+  const items = [
+    ...lookupQueue.map((entry, idx) => ({ kind: "lookup", idx, text: entry.word })),
+    ...chatQueue.map((item, idx) => ({ kind: "chat", idx, text: item.q })),
+  ];
+  if (currentView === "settings" || items.length === 0) {
+    tray.hidden = true;
+    listEl.innerHTML = "";
+    countEl.textContent = "0";
+    return;
+  }
+  tray.hidden = false;
+  countEl.textContent = String(items.length);
+  listEl.innerHTML = items
+    .map(
+      (it) => `
+      <div class="queue-row">
+        <span class="queue-text" title="${esc(it.text)}">${esc(it.text)}</span>
+        <span class="queue-acts">
+          <button class="queue-icon-btn" type="button" data-q-act="run" data-q-kind="${it.kind}" data-q-idx="${it.idx}" aria-label="立即执行">${QUEUE_ARROW_SVG}</button>
+          <button class="queue-icon-btn del" type="button" data-q-act="del" data-q-kind="${it.kind}" data-q-idx="${it.idx}" aria-label="删除">${QUEUE_TRASH_SVG}</button>
+        </span>
+      </div>`,
+    )
+    .join("");
+}
+
 function drainLookupQueue() {
   if (lookupRunning) return;
   while (lookupQueue.length > 0) {
     const next = lookupQueue.shift();
-    if (next && chatHistory.includes(next) && next.queued) {
+    if (next) {
       next.queued = false;
+      renderQueueTray();
+      chatHistory.push(next);
       void executeSidePanelLookup(next);
       return;
     }
   }
+  renderQueueTray();
 }
 
 function stopActiveLookup() {
@@ -769,17 +811,25 @@ function stopActiveLookup() {
 }
 
 function dropQueuedLookup(idx) {
-  const entry = chatHistory[idx];
-  if (!entry || entry.role !== "lookup" || !entry.queued) return;
-  lookupQueue = lookupQueue.filter((item) => item !== entry);
-  chatHistory.splice(idx, 1);
+  if (idx < 0 || idx >= lookupQueue.length) return;
+  lookupQueue.splice(idx, 1);
   $("chat-hint").hidden = true;
-  renderChat();
+  renderQueueTray();
+}
+
+function runQueuedLookupNow(idx) {
+  if (idx < 0 || idx >= lookupQueue.length) return;
+  const [picked] = lookupQueue.splice(idx, 1);
+  if (!picked) return;
+  lookupQueue.unshift(picked);
+  renderQueueTray();
+  if (lookupRunning) stopActiveLookup();
+  else drainLookupQueue();
 }
 
 let queueFullHintTimer = null;
 
-/** 方案 2：查词队列（最多 3 个等待；排队期不落库、可随时 × 删除；队列满时轻闪提示并保留已有队列） */
+/** 方案 2：查词队列（最多 3 个等待；排队项收纳在输入框上方可折叠浮卡中，排队期不落库） */
 function enqueueSidePanelLookup(sel) {
   if (!sel?.word || !currentState?.config?.token) return;
   if (currentView !== "chat") setView("chat");
@@ -819,9 +869,8 @@ function enqueueSidePanelLookup(sel) {
       return;
     }
     $("chat-hint").hidden = true;
-    chatHistory.push(entry);
     lookupQueue.push(entry);
-    renderChat();
+    renderQueueTray();
     return;
   }
 
@@ -1036,11 +1085,27 @@ function drainChatQueue() {
   if (chatStreaming) return;
   while (chatQueue.length > 0) {
     const next = chatQueue.shift();
-    if (next && chatHistory.includes(next) && next.status === "queued") {
-      void runChatTurn(next);
+    if (next) {
+      renderQueueTray();
+      chatHistory.push({ role: "user", content: next.q });
+      const aiTurn = {
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        errorText: "",
+        reqMeta: {
+          effectiveQuestion: next.effectiveQuestion,
+          reqSelectedWord: next.reqSelectedWord,
+          reqSelectedSentence: next.reqSelectedSentence,
+        },
+      };
+      chatHistory.push(aiTurn);
+      renderChat();
+      void runChatTurn(aiTurn);
       return;
     }
   }
+  renderQueueTray();
 }
 
 async function runChatTurn(aiTurn) {
@@ -1185,20 +1250,20 @@ async function sendPageChat(questionText) {
       ? quoteForSend.sentence || quoteForSend.text
       : activeWordCtx?.sentence || "";
 
-  chatHistory.push({ role: "user", content: q });
-  const aiTurn = {
-    role: "assistant",
-    content: "",
-    status: chatStreaming ? "queued" : "streaming",
-    errorText: "",
-    reqMeta: { effectiveQuestion, reqSelectedWord, reqSelectedSentence },
-  };
-  chatHistory.push(aiTurn);
-  renderChat();
-
   if (chatStreaming) {
-    chatQueue.push(aiTurn);
+    chatQueue.push({ q, effectiveQuestion, reqSelectedWord, reqSelectedSentence });
+    renderQueueTray();
   } else {
+    chatHistory.push({ role: "user", content: q });
+    const aiTurn = {
+      role: "assistant",
+      content: "",
+      status: "streaming",
+      errorText: "",
+      reqMeta: { effectiveQuestion, reqSelectedWord, reqSelectedSentence },
+    };
+    chatHistory.push(aiTurn);
+    renderChat();
     void runChatTurn(aiTurn);
   }
 }
@@ -1517,8 +1582,11 @@ $("chat-stream").addEventListener("click", async (e) => {
     aiTurn.content = "";
     aiTurn.errorText = "";
     if (chatStreaming) {
-      aiTurn.status = "queued";
-      chatQueue.push(aiTurn);
+      const prevUser = idx > 0 && chatHistory[idx - 1]?.role === "user" ? chatHistory[idx - 1].content : aiTurn.reqMeta.effectiveQuestion;
+      chatQueue.push({ q: prevUser, ...aiTurn.reqMeta });
+      chatHistory.splice(idx, 1);
+      if (idx > 0 && chatHistory[idx - 1]?.role === "user") chatHistory.splice(idx - 1, 1);
+      renderQueueTray();
       renderChat();
     } else {
       void runChatTurn(aiTurn);
@@ -1566,6 +1634,45 @@ $("chat-stream").addEventListener("click", async (e) => {
       renderChat();
     } catch {
       btn.disabled = false;
+    }
+  }
+});
+
+$("queue-head").addEventListener("click", () => {
+  $("queue-tray").classList.toggle("collapsed");
+});
+$("queue-list").addEventListener("click", (e) => {
+  const btn = e.target.closest?.("button[data-q-act]");
+  if (!btn) return;
+  const act = btn.dataset.qAct;
+  const kind = btn.dataset.qKind;
+  const idx = Number(btn.dataset.qIdx);
+  if (kind === "lookup") {
+    if (act === "del") dropQueuedLookup(idx);
+    else if (act === "run") runQueuedLookupNow(idx);
+  } else if (kind === "chat") {
+    if (act === "del") {
+      if (idx >= 0 && idx < chatQueue.length) {
+        chatQueue.splice(idx, 1);
+        renderQueueTray();
+      }
+    } else if (act === "run") {
+      if (idx >= 0 && idx < chatQueue.length) {
+        const [picked] = chatQueue.splice(idx, 1);
+        if (picked) {
+          chatQueue.unshift(picked);
+          renderQueueTray();
+          if (chatPort) {
+            try {
+              chatPort.disconnect();
+            } catch {
+              /* 忽略 */
+            }
+          } else {
+            drainChatQueue();
+          }
+        }
+      }
     }
   }
 });

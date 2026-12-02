@@ -134,15 +134,15 @@
     .rf-p-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
       padding: 10px 14px 4px; }
     .rf-p-title { min-width: 0; }
-    .rf-word { font-size: 17px; font-weight: 600; line-height: 1.35; word-break: break-word; color: #222922;
+    .rf-word { font-size: 15px; font-weight: 500; line-height: 1.35; word-break: break-word; color: #343d36;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .rf-p-sub { margin-top: 3px; display: flex; align-items: center; gap: 6px; }
     .rf-ipa { border: 0; background: transparent; padding: 0; color: #7a857a; font-size: 12px;
       font-weight: 400; cursor: pointer; font-family: -apple-system, "Segoe UI", sans-serif; }
-    .rf-speak { border: 1px solid #e4ece1; background: #f8fbf6; color: #4d6b3c; border-radius: 50%;
-      width: 22px; height: 22px; padding: 0; cursor: pointer;
-      display: inline-flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s; }
-    .rf-speak:hover { background: #eaf7e1; color: #2f6f00; border-color: #c8e6b0; }
+    .rf-speak { border: 0; background: transparent; color: #7a867c;
+      padding: 2px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; transition: color 0.12s; }
+    .rf-speak:hover { color: #356614; }
     .rf-p-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .rf-cancel { border: 0; background: transparent; color: #7a857a; font-size: 11.5px; font-weight: 400;
       padding: 2px 6px; border-radius: 6px; cursor: pointer; }
