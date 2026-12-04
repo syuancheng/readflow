@@ -166,6 +166,7 @@ export const PROVIDER_SELECT_LABEL: Record<ProviderId, string> = {
   openai: "ChatGPT / OpenAI",
   claude: "Claude / Anthropic",
   qwen: "通义千问 / 阿里云百炼",
+  hunyuan: "腾讯混元 / TokenHub",
   custom: "自定义 / OpenAI 兼容端点",
 };
 
@@ -175,6 +176,7 @@ export const PROVIDER_DOCS: Record<ProviderId, string> = {
   openai: "https://platform.openai.com/api-keys",
   claude: "https://console.anthropic.com/settings/keys",
   qwen: "https://help.aliyun.com/zh/model-studio/get-api-key",
+  hunyuan: "https://console.cloud.tencent.com/hunyuan/api-key",
   custom: "https://platform.openai.com/docs/api-reference/chat",
 };
 
@@ -188,6 +190,7 @@ const MODEL_PRESETS: Record<ProviderId, string[]> = {
   openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
   claude: ["claude-sonnet-4-5-20250929", "claude-haiku-4-5-20251001"],
   qwen: ["qwen-plus", "qwen-turbo", "qwen-max"],
+  hunyuan: ["hy4-flash", "hunyuan-lite", "hunyuan-translation-lite", "hunyuan-translation"],
   custom: ["qwen3:8b", "qwen2.5-coder:7b", "llama3.1:8b"],
 };
 

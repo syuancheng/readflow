@@ -92,6 +92,7 @@ const ICON: Record<ProviderId, { ch: string; bg: string }> = {
   openai: { ch: "G", bg: "#0f9d76" },
   claude: { ch: "C", bg: "#d97757" },
   qwen: { ch: "通", bg: "#615ced" },
+  hunyuan: { ch: "混", bg: "#0052d9" },
   custom: { ch: "自", bg: "#78909c" },
 };
 

@@ -3,7 +3,7 @@
  * 负责 provider 元数据、配置键、脱敏、以及「勾选哪个就用哪个」的解析。
  */
 
-export type ProviderId = "deepseek" | "openai" | "claude" | "qwen" | "custom";
+export type ProviderId = "deepseek" | "openai" | "claude" | "qwen" | "hunyuan" | "custom";
 export type Protocol = "openai" | "anthropic";
 
 export type ProviderDef = {
@@ -53,6 +53,15 @@ export const PROVIDERS: ProviderDef[] = [
     model: "qwen-plus",
     protocol: "openai",
     envKey: "DASHSCOPE_API_KEY",
+  },
+  {
+    id: "hunyuan",
+    label: "腾讯混元",
+    hint: "TokenHub OpenAI 兼容模式",
+    baseUrl: "https://tokenhub.tencentmaas.com/v1",
+    model: "hy4-flash",
+    protocol: "openai",
+    envKey: "HUNYUAN_API_KEY",
   },
   {
     id: "custom",
