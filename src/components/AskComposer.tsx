@@ -1,16 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ASK_MAX_CHARS, type AskPreset, type AskReq } from "@/lib/ask-presets";
 import { REPLY_ONLY_ASK, REPLY_ONLY_PROMPT, type Reply } from "@/lib/ai-thread";
-import { MAX_QUICK_QUESTION_CHARS } from "@/lib/quick-questions";
+import { OPEN_SETTINGS_EVENT } from "@/lib/settings-form";
 import { useQuickQuestions } from "@/lib/use-quick-questions";
 
+type MenuEntry = {
+  id: string;
+  group: "builtin" | "custom" | "manage";
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  title?: string;
+  run: () => void;
+};
+
 /**
- * 右栏底部的对话输入区（P44）：唯一的 AI 入口，版式参照 Gemini / ChatGPT 的输入框。
- * 一个圆角容器：左边「＋」、中间输入框、右边发送（有文字才出现）。
- * 「＋」展开常用问题菜单：上面是随选区变化的内置问题和「做成卡片」，下面是用户自己加的常用问题（可添加、可删除）。
- * 「做成卡片」和「整句没看懂」同级：都是给 AI 发一条消息。
+ * 右栏底部的对话输入区（P44 + 对齐插件常用提问体验）：
+ * - 点击左侧「＋」或直接在输入框打 `/` 唤出常用提问浮层；
+ * - `/` 后继续打字可实时模糊筛选，支持 ↑ / ↓ 选择、Enter 直接发送、Esc 收起；
+ * - 底部「管理常用提问…」一键打开设置弹窗的常用提问页，集中增删。
  */
 export default function AskComposer({
   presets,
@@ -40,17 +50,20 @@ export default function AskComposer({
 }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [addError, setAddError] = useState("");
+  const [slashMode, setSlashMode] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
-  const quick = useQuickQuestions();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const quick = useQuickQuestions({ autoLoad: true });
 
   // 失败轮次点「修改」：把原问题填回输入框，聚焦并把光标放到末尾；用户改完自己发
   useEffect(() => {
     if (!prefill) return;
     setText(prefill.text);
+    setOpen(false);
+    setSlashMode(false);
     const el = box.current;
     if (el) {
       el.focus();
@@ -67,33 +80,18 @@ export default function AskComposer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
 
-  // 菜单：点到外面或按 Esc 收起
+  // 菜单：点到外面收起
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      if (root.current && !root.current.contains(e.target as Node)) {
+        setOpen(false);
+        setSlashMode(false);
+      }
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
-
-  function closeMenu(focusPlus = false) {
-    setOpen(false);
-    setDraft("");
-    setAddError("");
-    if (focusPlus) plus.current?.focus();
-  }
-
-  function toggleMenu() {
-    if (open) return closeMenu();
-    setOpen(true);
-    void quick.load();
-  }
-
-  function pick(run: () => void) {
-    closeMenu();
-    run();
-  }
 
   // 所有提问都从这里走：有回复就自动带上，发送后由 Reader 清空
   function emit(req: AskReq) {
@@ -101,20 +99,153 @@ export default function AskComposer({
     onAsk({ ...req, ...(replies.length > 0 ? { replies } : {}) });
   }
 
+  function closeMenu(focusTarget: "none" | "plus" | "box" = "none") {
+    setOpen(false);
+    setSlashMode(false);
+    if (focusTarget === "plus") plus.current?.focus();
+    else if (focusTarget === "box") box.current?.focus();
+  }
+
+  function toggleMenu() {
+    if (open && !slashMode) return closeMenu();
+    setSlashMode(false);
+    setActiveIdx(0);
+    setOpen(true);
+    void quick.load();
+  }
+
+  function openManageQuickQuestions() {
+    closeMenu();
+    if (slashMode) setText("");
+    window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: { tab: "quick-questions" } }));
+  }
+
+  // `/` 模式下的筛选关键词
+  const filterQuery = useMemo(() => {
+    if (!slashMode) return "";
+    const m = text.match(/^\/([^\n]*)$/);
+    return m ? m[1].trim().toLowerCase() : "";
+  }, [slashMode, text]);
+
+  // 组装浮层条目：内置场景项 + 我的常用提问 + 底部管理入口
+  const entries = useMemo<MenuEntry[]>(() => {
+    const all: MenuEntry[] = [];
+    for (const p of presets) {
+      all.push({
+        id: `preset:${p.key}`,
+        group: "builtin",
+        label: p.label,
+        disabled: busy,
+        run: () => emit(p.req),
+      });
+    }
+    if (card !== "hidden") {
+      all.push({
+        id: "preset:make-card",
+        group: "builtin",
+        label: "做成卡片",
+        disabled: card === "disabled" || busy,
+        title: cardTitle,
+        run: onMakeCard,
+      });
+    }
+    for (const q of quick.items) {
+      all.push({
+        id: `quick:${q.id}`,
+        group: "custom",
+        label: q.text,
+        disabled: busy,
+        run: () => emit({ ask: q.text, prompt: q.text, askKind: "custom" }),
+      });
+    }
+    all.push({
+      id: "action:manage",
+      group: "manage",
+      label: "管理常用提问…",
+      hint: "去设置页增删",
+      run: openManageQuickQuestions,
+    });
+    if (!filterQuery) return all;
+    return all.filter(
+      (it) =>
+        it.label.toLowerCase().includes(filterQuery) ||
+        (it.hint && it.hint.toLowerCase().includes(filterQuery)),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presets, busy, card, cardTitle, quick.items, filterQuery, replies, slashMode]);
+
+  // 筛选项变化时把高亮索引限制在合法范围内
+  const safeIdx = entries.length > 0 ? Math.min(activeIdx, entries.length - 1) : 0;
+
+  // 键盘移动高亮项时确保滚动可见
+  useEffect(() => {
+    if (!open || !menuRef.current) return;
+    const el = menuRef.current.querySelector<HTMLElement>(`[data-menu-idx="${safeIdx}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, safeIdx]);
+
+  function pickEntry(entry: MenuEntry) {
+    if (entry.disabled) return;
+    const wasSlash = slashMode;
+    closeMenu();
+    if (wasSlash) setText("");
+    entry.run();
+  }
+
+  function handleInputChange(next: string) {
+    setText(next);
+    if (/^\/[^\n]*$/.test(next)) {
+      setSlashMode(true);
+      setOpen(true);
+      setActiveIdx(0);
+      void quick.load();
+    } else if (slashMode) {
+      setSlashMode(false);
+      setOpen(false);
+    }
+  }
+
   function send() {
     const q = text.trim();
     // 底部没写字但有回复：照样能发（引用 + 批注就是这次的提问）
     if ((!q && replies.length === 0) || busy) return;
     setText("");
+    setOpen(false);
+    setSlashMode(false);
     emit(q ? { ask: q, prompt: q, askKind: "custom" } : { ask: REPLY_ONLY_ASK, prompt: REPLY_ONLY_PROMPT, askKind: "custom" });
     box.current?.focus();
   }
 
-  async function saveDraft() {
-    const err = await quick.add(draft);
-    if (err) return setAddError(err);
-    setDraft("");
-    setAddError("");
+  const builtinEntries = entries.filter((e) => e.group === "builtin");
+  const customEntries = entries.filter((e) => e.group === "custom");
+  const manageEntries = entries.filter((e) => e.group === "manage");
+
+  const idxOf = new Map<string, number>();
+  entries.forEach((e, i) => idxOf.set(e.id, i));
+
+  function renderEntry(entry: MenuEntry) {
+    const idx = idxOf.get(entry.id) ?? 0;
+    const isActive = idx === safeIdx;
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        role="menuitem"
+        data-menu-idx={idx}
+        className={`rf-menu-item${isActive ? " rf-menu-item-active" : ""}${entry.group === "manage" ? " rf-menu-item-manage" : ""}`}
+        disabled={entry.disabled}
+        title={entry.title}
+        onMouseEnter={() => setActiveIdx(idx)}
+        onMouseDown={(e) => {
+          // 阻止 textarea 失焦导致菜单闪动
+          e.preventDefault();
+        }}
+        onClick={() => pickEntry(entry)}
+      >
+        <span className="rf-menu-item-label">{entry.label}</span>
+        {entry.hint && <span className="rf-menu-item-hint">{entry.hint}</span>}
+      </button>
+    );
   }
 
   return (
@@ -127,78 +258,27 @@ export default function AskComposer({
           // 光 stopPropagation 拦不住同一个节点上的其它监听，要 stopImmediatePropagation
           e.nativeEvent.stopImmediatePropagation();
           e.stopPropagation();
-          closeMenu(true);
+          closeMenu(slashMode ? "box" : "plus");
         }
       }}
     >
       {open && (
-        <div className="rf-menu" role="menu" aria-label="常用问题">
-          <div className="rf-menu-group">
-            {presets.map((p) => (
-              <button key={p.key} type="button" role="menuitem" className="rf-menu-item" disabled={busy} onClick={() => pick(() => emit(p.req))}>
-                {p.label}
-              </button>
-            ))}
-            {card !== "hidden" && (
-              <button
-                type="button"
-                role="menuitem"
-                className="rf-menu-item"
-                disabled={card === "disabled" || busy}
-                title={cardTitle}
-                onClick={() => pick(onMakeCard)}
-              >
-                做成卡片
-              </button>
-            )}
-          </div>
-          <div className="rf-menu-group">
-            {quick.items.map((q) => (
-              <div className="rf-menu-row" key={q.id}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="rf-menu-item"
-                  disabled={busy}
-                  onClick={() => pick(() => emit({ ask: q.text, prompt: q.text, askKind: "custom" }))}
-                >
-                  {q.text}
-                </button>
-                <button type="button" className="rf-menu-del" aria-label={`删除常用问题：${q.text}`} title="删除" onClick={() => void quick.remove(q.id)}>
-                  ×
-                </button>
-              </div>
-            ))}
-            <div className="rf-menu-add">
-              <input
-                className="rf-menu-input"
-                aria-label="添加常用问题"
-                placeholder="添加常用问题"
-                maxLength={MAX_QUICK_QUESTION_CHARS}
-                value={draft}
-                onChange={(e) => {
-                  setDraft(e.target.value);
-                  setAddError("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void saveDraft();
-                  }
-                }}
-              />
-              <button type="button" className="rf-menu-check" aria-label="保存常用问题" title="保存" disabled={!draft.trim()} onClick={() => void saveDraft()}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M5 12.5l4.5 4.5L19 7.5" />
-                </svg>
-              </button>
-            </div>
-            {addError && (
-              <p className="rf-menu-error" role="alert">
-                {addError}
-              </p>
-            )}
-          </div>
+        <div className="rf-menu" ref={menuRef} role="menu" aria-label="常用提问">
+          {entries.length === 0 ? (
+            <div className="rf-menu-empty">没有匹配的常用提问</div>
+          ) : (
+            <>
+              {builtinEntries.length > 0 && (
+                <div className="rf-menu-group">{builtinEntries.map(renderEntry)}</div>
+              )}
+              {customEntries.length > 0 && (
+                <div className="rf-menu-group">{customEntries.map(renderEntry)}</div>
+              )}
+              {manageEntries.length > 0 && (
+                <div className="rf-menu-group">{manageEntries.map(renderEntry)}</div>
+              )}
+            </>
+          )}
         </div>
       )}
       <div className="rf-composer-box">
@@ -231,8 +311,8 @@ export default function AskComposer({
           className="rf-composer-plus"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label="常用问题"
-          title="常用问题"
+          aria-label="常用提问"
+          title="常用提问（也可以直接按 / 唤出）"
           onClick={toggleMenu}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
@@ -243,12 +323,29 @@ export default function AskComposer({
           ref={box}
           className="rf-composer-input"
           aria-label="向 AI 提问"
-          placeholder="我有别的问题…（Shift+Enter 换行）"
+          placeholder="我有别的问题…（按 / 唤出常用提问，Shift+Enter 换行）"
           rows={1}
           maxLength={ASK_MAX_CHARS}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={(e) => {
+            if (open && entries.length > 0 && !e.nativeEvent.isComposing) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIdx((safeIdx + 1) % entries.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIdx((safeIdx - 1 + entries.length) % entries.length);
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                pickEntry(entries[safeIdx]);
+                return;
+              }
+            }
             // Enter 发送，Shift+Enter 换行——多行输入的标准约定
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

@@ -15,6 +15,9 @@ import { PROVIDERS, type ProviderId } from "./config";
  */
 export const LEARNER_CHANGED_EVENT = "readflow.learner";
 
+/** 任意页面（例如阅读页常用提问菜单的「管理常用提问…」）触发打开设置弹窗并定位到指定标签 */
+export const OPEN_SETTINGS_EVENT = "readflow.open-settings";
+
 export type FormValues = {
   apiKey: string;
   endpoint: string;
@@ -85,7 +88,18 @@ export function validateForm(values: FormValues, opts: { editing: boolean }): Fo
  * 设置页导航（WorkBuddy 风格：搜索框 + 分组）
  * ------------------------------------------------------------------ */
 
-export type NavId = "profile" | "learner" | "invites" | "models" | "markji" | "features" | "reading" | "extension" | "mcp" | "storage";
+export type NavId =
+  | "profile"
+  | "learner"
+  | "invites"
+  | "models"
+  | "markji"
+  | "features"
+  | "reading"
+  | "quick-questions"
+  | "extension"
+  | "mcp"
+  | "storage";
 export type NavItem = { id: NavId; title: string; keywords: string[] };
 export type NavGroup = { title: string; items: NavItem[] };
 
@@ -127,6 +141,11 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "reading",
         title: "阅读设置",
         keywords: ["发音", "音色", "朗读", "tts", "voice", "收词", "阅读", "英音", "美音", "口音"],
+      },
+      {
+        id: "quick-questions",
+        title: "常用提问",
+        keywords: ["常用", "提问", "问题", "快捷", "斜杠", "slash", "prompt", "quick"],
       },
       { id: "extension", title: "浏览器插件", keywords: ["插件", "extension", "chrome", "同步"] },
       { id: "mcp", title: "MCP 接入", keywords: ["mcp", "claude", "cursor", "gemini", "antigravity", "接入"] },

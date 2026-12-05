@@ -1,23 +1,56 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { normalizeQuestion } from "@/lib/quick-questions";
 
 export type QuickQuestion = { id: string; text: string };
 
-// 整个页面共用一份：读文章时多次打开菜单不用重复请求
+// 整个页面共用一份：AskComposer / ChatTurn / SettingsDialog 之间实时同步，不重复请求
 let cache: QuickQuestion[] | null = null;
+let inflight: Promise<QuickQuestion[] | null> | null = null;
+const listeners = new Set<(next: QuickQuestion[]) => void>();
+
+function publish(next: QuickQuestion[]) {
+  cache = next;
+  for (const fn of listeners) fn(next);
+}
+
+async function fetchQuickQuestions(): Promise<QuickQuestion[] | null> {
+  if (cache) return cache;
+  if (!inflight) {
+    inflight = fetch("/api/quick-questions")
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as { items?: QuickQuestion[] };
+        const list = data.items ?? [];
+        publish(list);
+        return list;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
 
 /**
- * 用户自己的常用问题（P44）。第一次打开「＋」菜单时才读取；加、删立刻生效，失败时返回原因。
+ * 用户自己的常用问题（P44 + 对齐插件常用提问体验）。
+ * 页面内多处调用共享同一份缓存，新增/删除会实时同步到对话框、气泡和设置弹窗。
  */
-export function useQuickQuestions() {
+export function useQuickQuestions(opts?: { autoLoad?: boolean }) {
+  const autoLoad = opts?.autoLoad ?? false;
   const [items, setItems] = useState<QuickQuestion[]>(cache ?? []);
   const [loading, setLoading] = useState(false);
 
-  const set = (next: QuickQuestion[]) => {
-    cache = next;
-    setItems(next);
-  };
+  useEffect(() => {
+    const onChange = (next: QuickQuestion[]) => setItems(next);
+    listeners.add(onChange);
+    if (cache) setItems(cache);
+    return () => {
+      listeners.delete(onChange);
+    };
+  }, []);
 
   const load = useCallback(async () => {
     if (cache) {
@@ -26,46 +59,59 @@ export function useQuickQuestions() {
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/quick-questions");
-      if (res.ok) {
-        const data = (await res.json()) as { items?: QuickQuestion[] };
-        cache = data.items ?? [];
-        setItems(cache);
-      }
-    } catch {
-      /* 读不到就先当没有，不影响提问 */
+      await fetchQuickQuestions();
     } finally {
       setLoading(false);
     }
   }, []);
 
+  useEffect(() => {
+    if (autoLoad && !cache) void load();
+  }, [autoLoad, load]);
+
+  const has = useCallback(
+    (text: string) => {
+      const normalized = normalizeQuestion(text)?.toLowerCase();
+      if (!normalized) return false;
+      return items.some((q) => q.text.trim().toLowerCase() === normalized);
+    },
+    [items],
+  );
+
   /** 返回 null 表示成功，否则是失败原因 */
-  async function add(text: string): Promise<string | null> {
+  const add = useCallback(async (text: string): Promise<string | null> => {
+    const trimmed = text.trim();
+    if (!trimmed) return "请先输入常用提问";
     try {
       const res = await fetch("/api/quick-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: trimmed }),
       });
       const data = (await res.json().catch(() => null)) as { item?: QuickQuestion; error?: string } | null;
       if (!res.ok || !data?.item) return data?.error ?? "没存上，稍后再试";
-      set([...(cache ?? items), data.item]);
+      const prev = cache ?? [];
+      if (prev.some((q) => q.id === data.item!.id)) {
+        publish(prev);
+      } else {
+        publish([...prev, data.item]);
+      }
       return null;
     } catch {
       return "网络不通，稍后再试";
     }
-  }
+  }, []);
 
-  async function remove(id: string): Promise<void> {
-    const before = cache ?? items;
-    set(before.filter((q) => q.id !== id)); // 先从界面拿掉
+  const remove = useCallback(async (id: string): Promise<void> => {
+    const before = cache ?? [];
+    publish(before.filter((q) => q.id !== id)); // 先从界面拿掉
     try {
       const res = await fetch(`/api/quick-questions/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) set(before); // 没删成就放回来
+      if (!res.ok && res.status !== 404) publish(before); // 没删成就放回来
     } catch {
-      set(before);
+      publish(before);
     }
-  }
+  }, []);
 
-  return { items, loading, load, add, remove };
+  return { items, loading, load, has, add, remove };
 }

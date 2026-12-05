@@ -11,7 +11,7 @@ import {
   PROFILE_CHANGED_EVENT,
   type Profile,
 } from "@/lib/profile-form";
-import type { NavId } from "@/lib/settings-form";
+import { OPEN_SETTINGS_EVENT, type NavId } from "@/lib/settings-form";
 import SettingsDialog from "./SettingsDialog";
 import Icon from "@/components/Icon";
 
@@ -99,10 +99,18 @@ export default function ProfileMenu() {
     function onProfileChanged(e: Event) {
       setProfile(normalizeProfile((e as CustomEvent<Profile>).detail));
     }
+    function onOpenSettings(e: Event) {
+      const tab = (e as CustomEvent<{ tab?: NavId }>).detail?.tab ?? "models";
+      setOpen(false);
+      setSettingsTab(tab);
+      setSettingsOpen(true);
+    }
     window.addEventListener(PROFILE_CHANGED_EVENT, onProfileChanged);
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
     return () => {
       alive = false;
       window.removeEventListener(PROFILE_CHANGED_EVENT, onProfileChanged);
+      window.removeEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
     };
   }, []);
 

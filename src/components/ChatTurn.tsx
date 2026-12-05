@@ -7,6 +7,8 @@ import SelectionAskBar, { type SelectionAsk } from "@/components/SelectionAskBar
 import { shownText } from "@/lib/chat-view";
 import { isNotAGloss } from "@/lib/explain-policy";
 import { REPLY_ONLY_ASK, type Reply } from "@/lib/ai-thread";
+import { normalizeQuestion } from "@/lib/quick-questions";
+import { useQuickQuestions } from "@/lib/use-quick-questions";
 import type { Feedback } from "@/lib/learner/types";
 
 export type ChatTurnData = {
@@ -62,7 +64,10 @@ export default function ChatTurn({
   const [dismissed, setDismissed] = useState(false);
   const [selection, setSelection] = useState<SelectionAsk | null>(null);
   const [copied, setCopied] = useState(false);
+  const [savingQuick, setSavingQuick] = useState(false);
+  const [quickErr, setQuickErr] = useState<string | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
+  const quick = useQuickQuestions({ autoLoad: true });
   const failed = turn.status === "error" || (turn.status === "done" && isNotAGloss(turn.text));
 
   // 「已复制」一闪即逝，重设计时避免连点后提前消失
@@ -111,30 +116,90 @@ export default function ChatTurn({
   );
   // 这一轮带的回复；旧数据只有单条引用时还原成一条无批注的回复
   const replies: Reply[] = turn.replies?.length ? turn.replies : turn.quote ? [{ text: turn.quote }] : [];
+  const replyOnly = replies.length > 0 && turn.ask === REPLY_ONLY_ASK;
+  const quickCandidate = !replyOnly ? normalizeQuestion(question) : null;
+  const isSavedQuick = quickCandidate ? quick.has(quickCandidate) : false;
+
+  async function saveAsQuick() {
+    if (!quickCandidate || isSavedQuick || savingQuick) return;
+    setSavingQuick(true);
+    setQuickErr(null);
+    const err = await quick.add(quickCandidate);
+    setSavingQuick(false);
+    if (err) setQuickErr(err);
+  }
+
   return (
     <div className="rf-chat-turn">
-      <div className="rf-bubble-user">
-        {replies.map((r, i) => (
-          <div className="rf-bubble-reply" key={i}>
-            <div className="rf-bubble-quote" title={r.text}>
-              {r.text}
+      <div className="rf-user-block">
+        <div className="rf-bubble-user">
+          {replies.map((r, i) => (
+            <div className="rf-bubble-reply" key={i}>
+              <div className="rf-bubble-quote" title={r.text}>
+                {r.text}
+              </div>
+              {r.note && <p className="rf-bubble-note">{r.note}</p>}
             </div>
-            {r.note && <p className="rf-bubble-note">{r.note}</p>}
-          </div>
-        ))}
-        {!(replies.length > 0 && turn.ask === REPLY_ONLY_ASK) && question}
-      </div>
-      {failed && (
-        <div className="rf-turn-actions" role="group" aria-label="问题操作">
-          <button type="button" className="rf-turn-action" onClick={onRetry}>重试</button>
-          <button type="button" className="rf-turn-action" onClick={() => void copyQuestion()}>
-            {copied ? "已复制" : "复制"}
-          </button>
-          {onEditQuestion && (
-            <button type="button" className="rf-turn-action" onClick={onEditQuestion}>修改</button>
-          )}
+          ))}
+          {!replyOnly && question}
         </div>
-      )}
+        {(failed || quickCandidate) && (
+          <div className={`rf-turn-actions${failed ? " rf-turn-actions-visible" : ""}`} role="group" aria-label="问题操作">
+            {quickCandidate && (
+              <button
+                type="button"
+                className={`rf-turn-quick${isSavedQuick ? " rf-turn-quick-saved" : ""}`}
+                disabled={isSavedQuick || savingQuick}
+                onClick={() => void saveAsQuick()}
+                title={quickErr ?? (isSavedQuick ? "已保存到常用提问" : "收藏到常用提问，之后按 / 可快速选用")}
+              >
+                {isSavedQuick ? "✓ 已存常用" : savingQuick ? "保存中…" : "设为常用"}
+              </button>
+            )}
+            {failed && (
+              <>
+                <button type="button" className="rf-turn-action" onClick={onRetry} title="重试" aria-label="重试">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`rf-turn-action${copied ? " rf-turn-action-ok" : ""}`}
+                  onClick={() => void copyQuestion()}
+                  title={copied ? "已复制" : "复制"}
+                  aria-label={copied ? "已复制" : "复制"}
+                >
+                  {copied ? (
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                  )}
+                </button>
+                {onEditQuestion && (
+                  <button type="button" className="rf-turn-action" onClick={onEditQuestion} title="修改" aria-label="修改">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {quickErr && (
+          <p className="rf-turn-quick-err" role="alert">
+            {quickErr}
+          </p>
+        )}
+      </div>
       <div className="rf-ai-reply" ref={replyRef} onMouseUp={captureSelection}>
         {(turn.status === "loading" || turn.status === "streaming" || failed) && (
           <div className="rf-chat-status">

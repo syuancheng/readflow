@@ -44,9 +44,17 @@
 /* ===== 一轮对话 ===== */
 .rf-chat-turn { display: flex; flex-direction: column; gap: var(--rf-space-3); }
 
-.rf-bubble-user {
+.rf-user-block {
   align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   max-width: 85%;
+  gap: var(--rf-space-1);
+}
+
+.rf-bubble-user {
+  max-width: 100%;
   padding: var(--rf-space-2) var(--rf-space-3);
   border-radius: var(--rf-radius-md);
   background: var(--rf-bg-subtle);
@@ -58,25 +66,67 @@
   overflow-wrap: anywhere;
 }
 
-/* 失败轮次：用户问题气泡下的「重试 / 复制 / 修改」，贴气泡右缘、次要色 */
+/* 用户问题气泡下的操作条：普通轮次悬停显露「设为常用」，失败轮次常显（含重试 / 复制 / 修改） */
 .rf-turn-actions {
-  align-self: flex-end;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--rf-space-1);
-  margin-top: calc(-1 * var(--rf-space-1));
+  opacity: 0;
+  transition: opacity var(--rf-duration-fast) var(--rf-ease);
+}
+.rf-user-block:hover .rf-turn-actions,
+.rf-user-block:focus-within .rf-turn-actions,
+.rf-turn-actions-visible {
+  opacity: 1;
+}
+.rf-turn-quick {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--rf-space-2);
+  border: 0;
+  border-radius: var(--rf-radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--rf-text-xs);
+  line-height: 1;
+  color: var(--rf-text-secondary);
+  cursor: pointer;
+  transition: background var(--rf-duration-fast) var(--rf-ease), color var(--rf-duration-fast) var(--rf-ease);
+}
+.rf-turn-quick:hover:not(:disabled) {
+  background: var(--rf-bg-hover);
+  color: var(--rf-text-primary);
+}
+.rf-turn-quick-saved,
+.rf-turn-quick-saved:disabled {
+  color: var(--rf-success-text);
+  cursor: default;
+}
+.rf-turn-quick-err {
+  margin: 0;
+  font-size: var(--rf-text-xs);
+  line-height: var(--rf-leading-xs);
+  color: var(--rf-danger-text);
 }
 .rf-turn-action {
-  padding: 2px var(--rf-space-2);
-  border-radius: var(--rf-radius-full);
-  font-size: var(--rf-text-xs);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rf-radius-sm);
+  background: transparent;
   color: var(--rf-text-secondary);
   cursor: pointer;
   transition: background var(--rf-duration-fast) var(--rf-ease), color var(--rf-duration-fast) var(--rf-ease);
 }
 .rf-turn-action:hover { background: var(--rf-bg-hover); color: var(--rf-text-primary); }
+.rf-turn-action-ok { color: var(--rf-brand); }
 
 /* 用户气泡里的引用：左竖线 + 次要色文字（Claude Code 式），这次提问针对 AI 回答里的哪段话，回看也能追溯 */
 /* 一条回复 = 引用块 + 下面一行批注（P58）；多条依次排列 */
@@ -485,18 +535,11 @@
   padding-top: var(--rf-space-1);
   border-top: var(--rf-border-width) solid var(--rf-border);
 }
-.rf-menu-row {
-  display: flex;
-  align-items: center;
-  gap: var(--rf-space-1);
-  border-radius: var(--rf-radius-sm);
-  transition: background var(--rf-duration-fast) ease;
-}
-.rf-menu-row:hover { background: var(--rf-bg-hover); }
-.rf-menu-row .rf-menu-item { flex: 1; min-width: 0; }
-.rf-menu-row .rf-menu-item:hover:not(:disabled) { background: transparent; }
 .rf-menu-item {
-  display: block;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rf-space-2);
   width: 100%;
   padding: var(--rf-space-1) var(--rf-space-2);
   border: 0;
@@ -512,86 +555,26 @@
   cursor: pointer;
   transition: background var(--rf-duration-fast) ease, color var(--rf-duration-fast) ease;
 }
-.rf-menu-item:hover:not(:disabled) { background: var(--rf-bg-hover); color: var(--rf-text-primary); }
-.rf-menu-item:disabled { color: var(--rf-text-disabled); cursor: default; }
-.rf-menu-del {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--rf-space-6);
-  height: var(--rf-space-6);
-  margin-right: 2px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--rf-radius-sm);
-  background: transparent;
-  font-size: var(--rf-text-md);
-  line-height: 1;
-  color: var(--rf-text-secondary);
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity var(--rf-duration-fast) ease, background var(--rf-duration-fast) ease, color var(--rf-duration-fast) ease;
-}
-.rf-menu-row:hover .rf-menu-del,
-.rf-menu-row:focus-within .rf-menu-del { opacity: 1; }
-.rf-menu-del:hover { background: var(--rf-danger-soft); color: var(--rf-danger-text); }
-.rf-menu-item:focus-visible,
-.rf-menu-del:focus-visible { outline: none; box-shadow: var(--rf-focus-ring); }
-/* 底部「添加常用问题」：不嵌套独立描边方框（§5），用顶部分隔线 + 无框输入，左边缘与上方菜单项对齐 */
-.rf-menu-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--rf-space-1);
-  margin-top: var(--rf-space-1);
-  padding-top: var(--rf-space-1);
-  border-top: var(--rf-border-width) solid var(--rf-border);
-}
-.rf-menu-input {
-  flex: 1;
-  min-width: 0;
-  padding: var(--rf-space-1) var(--rf-space-2);
-  border: 0;
-  border-radius: var(--rf-radius-sm);
-  font: inherit;
-  font-size: var(--rf-text-sm);
-  line-height: var(--rf-leading-sm);
+.rf-menu-item:hover:not(:disabled),
+.rf-menu-item-active:not(:disabled) {
+  background: var(--rf-bg-hover);
   color: var(--rf-text-primary);
-  background: transparent;
-  transition: background var(--rf-duration-fast) ease;
 }
-.rf-menu-input::placeholder { color: var(--rf-text-secondary); }
-.rf-menu-input:hover { background: var(--rf-bg-subtle); }
-.rf-menu-input:focus { outline: none; background: var(--rf-bg-subtle); }
-/* 输入框右边的小勾：有内容才显现，点一下（或按 Enter）保存 */
-.rf-menu-check {
+.rf-menu-item:disabled { color: var(--rf-text-disabled); cursor: default; }
+.rf-menu-item:focus-visible { outline: none; box-shadow: var(--rf-focus-ring); }
+.rf-menu-item-label { flex: 1; min-width: 0; }
+.rf-menu-item-hint {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--rf-space-6);
-  height: var(--rf-space-6);
-  margin-right: 2px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--rf-radius-sm);
-  background: transparent;
-  color: var(--rf-accent-text);
-  cursor: pointer;
-  transition: opacity var(--rf-duration-fast) ease, background var(--rf-duration-fast) ease;
-}
-.rf-menu-check svg { width: var(--rf-space-4); height: var(--rf-space-4); }
-.rf-menu-check:hover:not(:disabled) { background: var(--rf-bg-selected); }
-.rf-menu-check:disabled { color: var(--rf-text-disabled); opacity: 0.4; cursor: default; }
-.rf-menu-check:focus-visible { outline: none; box-shadow: var(--rf-focus-ring); }
-.rf-menu-error {
-  flex: 1 0 100%;
-  margin: 0;
-  padding: 0 var(--rf-space-2) var(--rf-space-1);
   font-size: var(--rf-text-xs);
-  line-height: var(--rf-leading-xs);
-  color: var(--rf-danger-text);
+  color: var(--rf-text-secondary);
+}
+.rf-menu-item-manage {
+  color: var(--rf-text-secondary);
+}
+.rf-menu-empty {
+  padding: var(--rf-space-2) var(--rf-space-3);
+  font-size: var(--rf-text-xs);
+  color: var(--rf-text-secondary);
 }
 
 @media print { .rf-composer { display: none; } }

@@ -19,6 +19,8 @@ import VoicePicker from "./VoicePicker";
 import { VOICE_OPTIONS } from "@/lib/cards/voices";
 import InvitePanel from "./InvitePanel";
 import LearnerPanel from "./LearnerPanel";
+import { MAX_QUICK_QUESTION_CHARS, MAX_QUICK_QUESTIONS } from "@/lib/quick-questions";
+import { useQuickQuestions } from "@/lib/use-quick-questions";
 import {
   applyModelOption,
   CUSTOM_MODEL_OPTION,
@@ -247,6 +249,13 @@ function SvgIcon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M12 17v4" />
         </svg>
       );
+    case "chat":
+      return (
+        <svg {...common}>
+          <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.4-5.2A8.5 8.5 0 1 1 21 12Z" />
+          <path d="M8.5 11.5h7M8.5 14.5h4.5" />
+        </svg>
+      );
     case "external":
       return (
         <svg {...common} width={14} height={14}>
@@ -267,10 +276,123 @@ const NAV_ICON: Record<NavId, string> = {
   markji: "book",
   features: "model",
   reading: "speaker",
+  "quick-questions": "chat",
   extension: "puzzle",
   mcp: "plug",
   storage: "shield",
 };
+
+function QuickQuestionsSettingsPanel() {
+  const quick = useQuickQuestions({ autoLoad: true });
+  const [draft, setDraft] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  async function handleAdd() {
+    if (!draft.trim() || adding) return;
+    setAdding(true);
+    setErr(null);
+    const error = await quick.add(draft);
+    setAdding(false);
+    if (error) {
+      setErr(error);
+      return;
+    }
+    setDraft("");
+  }
+
+  return (
+    <section className="st-section" id="st-quick-questions-panel">
+      <div className="st-panel">
+        <div className="st-panel-row">
+          <div>
+            <h3 className="st-panel-title">常用提问</h3>
+            <p className="st-panel-desc">
+              阅读页输入框按 <code>/</code> 或点左侧「＋」可快速发送；在对话气泡下点「设为常用」也会自动收集到这里（最多 {MAX_QUICK_QUESTIONS} 条）。
+            </p>
+          </div>
+          <span style={{ fontSize: "var(--rf-text-xs)", color: "var(--rf-text-secondary)", whiteSpace: "nowrap" }}>
+            {quick.items.length} / {MAX_QUICK_QUESTIONS}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+          <input
+            className="st-input"
+            aria-label="添加常用提问"
+            placeholder="例如：用更通俗的中文再讲一遍这句话"
+            maxLength={MAX_QUICK_QUESTION_CHARS}
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setErr(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void handleAdd();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="st-btn-primary"
+            disabled={!draft.trim() || adding || quick.items.length >= MAX_QUICK_QUESTIONS}
+            onClick={() => void handleAdd()}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {adding ? "添加中…" : "添加"}
+          </button>
+        </div>
+
+        {err && (
+          <p style={{ margin: "6px 0 0", fontSize: "var(--rf-text-xs)", color: "var(--rf-danger-text)" }} role="alert">
+            {err}
+          </p>
+        )}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "14px" }}>
+          {quick.loading && quick.items.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "var(--rf-text-sm)", color: "var(--rf-text-secondary)" }}>读取中…</p>
+          ) : quick.items.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "var(--rf-text-sm)", color: "var(--rf-text-secondary)" }}>
+              还没有自定义常用提问。在上面添加一条，或在阅读对话气泡下点「设为常用」。
+            </p>
+          ) : (
+            quick.items.map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  padding: "8px 12px",
+                  borderRadius: "var(--rf-radius-md)",
+                  background: "var(--rf-bg-subtle)",
+                  fontSize: "var(--rf-text-sm)",
+                  color: "var(--rf-text-primary)",
+                }}
+              >
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.text}</span>
+                <button
+                  type="button"
+                  className="st-btn-ghost"
+                  aria-label={`删除常用提问：${item.text}`}
+                  title="删除"
+                  onClick={() => void quick.remove(item.id)}
+                  style={{ flex: "none", padding: "2px 8px", minHeight: "26px" }}
+                >
+                  ×
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /**
  * 设置中心（右上角头像 → 设置）。
@@ -1272,6 +1394,8 @@ export default function SettingsDialog({
                     </p>
                   </section>
                 )}
+
+                {tab === "quick-questions" && <QuickQuestionsSettingsPanel />}
 
                 {tab === "markji" && (
                   <section className="st-section">
